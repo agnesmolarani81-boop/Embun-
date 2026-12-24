@@ -1,5 +1,7 @@
 name: Buat APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -11,5 +13,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.10.2' }
       - run: gradle -p proyek assembleDebug
-      - uses: actions/upload-artifact@v4
-        with: { name: embun-apk, path: proyek/app/build/outputs/apk/debug/app-debug.apk }
+      - run: gh release create "v${{ github.run_number }}" proyek/app/build/outputs/apk/debug/app-debug.apk --title "Embun ${{ github.run_number }}" --notes "APK Embun"
+        env:
+          GH_TOKEN: ${{ github.token }}
