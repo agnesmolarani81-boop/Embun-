@@ -27,6 +27,18 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Rebrand app name
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("shared/src/commonMain/composeResources/values/strings.xml")
+          s = p.read_text()
+          s = s.replace(">Metrolist Debug<", ">Embun<")
+          s = s.replace(">Metrolist<", ">Embun<")
+          p.write_text(s)
+          PY
+
       - name: Setup Java 25
         uses: actions/setup-java@v4
         with:
