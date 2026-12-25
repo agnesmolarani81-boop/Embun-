@@ -18,7 +18,7 @@ jobs:
       - name: Checkout Embun repository
         uses: actions/checkout@v4
 
-      - name: Checkout Metrolist 14.2.0 with submodules
+      - name: Checkout Metrolist 14.2.0
         uses: actions/checkout@v4
         with:
           repository: MetrolistGroup/Metrolist
@@ -38,6 +38,18 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :androidApp:assembleDebug --no-daemon
+
+      - name: Verify APK
+        run: |
+          APK=$(find source/androidApp/build/outputs/apk -name '*.apk' | head -n 1)
+          echo "APK_PATH=$APK"
+          ls -lh "$APK"
+          file "$APK"
+          unzip -t "$APK"
+          BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | head -n 15
+          sha256sum "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
