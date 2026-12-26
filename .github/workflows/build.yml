@@ -1,10 +1,10 @@
 
-name: Build Embun APK
+name: Build Ryvon APK
 
 on:
   push:
     branches:
-      - integrasi-metrolist
+      - ryvon
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Embun repository
+      - name: Checkout Ryvon repository
         uses: actions/checkout@v4
 
       - name: Checkout Metrolist 14.2.0
@@ -34,14 +34,14 @@ jobs:
           from pathlib import Path
           p = Path("shared/src/commonMain/composeResources/values/strings.xml")
           s = p.read_text()
-          s = s.replace(">Metrolist Debug<", ">Embun<")
-          s = s.replace(">Metrolist<", ">Embun<")
-          s = s.replace(">Metrolist (%1$s)<", ">Embun (%1$s)<")
-          assert ">Embun (%1$s)<" in s
+          s = s.replace(">Metrolist Debug<", ">Ryvon<")
+          s = s.replace(">Metrolist<", ">Ryvon<")
+          s = s.replace(">Metrolist (%1$s)<", ">Ryvon (%1$s)<")
+          assert ">Ryvon (%1$s)<" in s
           p.write_text(s)
           PY
 
-      - name: Warna tema Embun
+      - name: Warna tema Ryvon
         working-directory: source
         run: |
           sed -i 's/val DefaultThemeColor = Color(0xFF6750A4)/val DefaultThemeColor = Color(0xFF5B8DEF)/' shared/src/commonMain/kotlin/com/metrolist/shared/ui/theme/CommonTheme.kt
@@ -53,38 +53,104 @@ jobs:
         working-directory: source
         env:
           NAMA: "Cyra"
+          TELEGRAM: ""
+          TIKTOK: ""
+          WHATSAPP: ""
         run: |
           python3 - <<'PY'
-          import os, re
+          import os
           from pathlib import Path
           base = Path("shared/src/commonMain")
           p = base / "kotlin/com/metrolist/shared/ui/screens/AboutScreen.kt"
           s = p.read_text()
-          a = s.index("            CommunitySection(")
+          a = s.index("            AppHeaderCard(\n")
           b = s.index("            Text(\n                text = text.licenseDescription")
-          nama = os.environ["NAMA"].replace("\\", "").replace('"', "").replace("$", "")
-          card = """            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = colorScheme.surfaceContainer) {
-                          Column(Modifier.padding(20.dp)) {
-                              Text("@NAMA@", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                              Text("Pengembang", color = colorScheme.onSurfaceVariant)
+          def bersih(k): return os.environ.get(k, "").strip().replace("\\", "").replace('"', "").replace("$", "")
+          links = [(n, bersih(n.upper())) for n in ("Telegram", "TikTok", "WhatsApp")]
+          tombol = "".join(f'"{n}" to "{u}", ' for n, u in links)
+          ui = """            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = colorScheme.surfaceContainer) {
+                          Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                              Image(
+                                  painterResource(Res.drawable.ryvon_logo), contentDescription = null,
+                                  modifier = Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black)
+                                      .clickable { handleLogoClick() },
+                              )
+                              Column(Modifier.padding(start = 16.dp)) {
+                                  Text(appName.ifBlank { "Ryvon" }, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                                  Text(version, color = colorScheme.onSurfaceVariant)
+                              }
                           }
                       }
 
-                      Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = colorScheme.surfaceContainer) {
+                      Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = colorScheme.surfaceContainer) {
+                          Column {
+                              Box(Modifier.fillMaxWidth().height(236.dp)) {
+                                  Image(
+                                      painterResource(Res.drawable.ryvon_banner), contentDescription = null,
+                                      contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(190.dp),
+                                  )
+                                  Image(
+                                      painterResource(Res.drawable.ryvon_profil), contentDescription = null,
+                                      contentScale = ContentScale.Crop,
+                                      modifier = Modifier.align(Alignment.BottomStart).padding(start = 20.dp).size(92.dp)
+                                          .clip(CircleShape).border(4.dp, colorScheme.surfaceContainer, CircleShape),
+                                  )
+                              }
+                              Column(Modifier.padding(20.dp)) {
+                                  Text("@NAMA@", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                  Text("Pembuat Ryvon", color = colorScheme.onSurfaceVariant)
+                                  Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                      listOf<Pair<String, String>>(@TOMBOL@).filter { it.second.isNotBlank() }.forEach { (label, url) ->
+                                          androidx.compose.material3.TextButton(onClick = { val _ = runCatching { uriHandler.openUri(url) } }) {
+                                              Text(label, fontWeight = FontWeight.Bold)
+                                          }
+                                      }
+                                  }
+                              }
+                          }
+                      }
+
+                      Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = colorScheme.surfaceContainer) {
                           Column(Modifier.padding(20.dp)) {
                               Text("Berdasarkan Metrolist", fontWeight = FontWeight.Bold)
-                              Text("Embun dikembangkan dari Metrolist oleh MetrolistGroup dan para kontributornya.", color = colorScheme.onSurfaceVariant)
+                              Text("Ryvon dikembangkan dari Metrolist oleh MetrolistGroup dan para kontributornya.", color = colorScheme.onSurfaceVariant)
                           }
                       }
 
-          """.replace("@NAMA@", nama)
-          p.write_text(s[:a] + card + s[b:])
-          x = base / "composeResources/values/strings.xml"
-          t = x.read_text().replace(">GPL-3.0 MetrolistGroup<", "><")
-          x.write_text(t)
+          """.replace("@NAMA@", bersih("NAMA")).replace("@TOMBOL@", tombol)
+          s = s[:a] + ui + s[b:]
+          imports = ["androidx.compose.foundation.background", "androidx.compose.foundation.border",
+              "androidx.compose.foundation.layout.Box", "androidx.compose.foundation.shape.CircleShape",
+              "androidx.compose.ui.layout.ContentScale", "org.jetbrains.compose.resources.painterResource"]
+          imports += [f"com.metrolist.shared.generated.resources.ryvon_{n}" for n in ("logo", "banner", "profil")]
+          first = "import androidx.compose.foundation.Image\n"
+          s = s.replace(first, first + "".join(f"import {i}\n" for i in imports if f"import {i}\n" not in s))
+          p.write_text(s)
+
+          # Gambar dan logo
+          d = base / "composeResources/drawable"
+          ws = Path(os.environ["GITHUB_WORKSPACE"])
+          for nama in ("banner", "profil"):
+              (d / f"ryvon_{nama}.jpg").write_bytes((ws / f"{nama}.jpg").read_bytes())
+          bars = [(259,286,345,383),(378,286,464,534),(497,373,583,793),(616,286,702,534),(735,286,821,383)]
+          def kapsul(x1, y1, x2, y2):
+              r = (x2 - x1) / 2
+              return f"M{x1},{y1+r}a{r},{r} 0 0 1 {2*r},0V{y2-r}a{r},{r} 0 0 1 {-2*r},0Z"
+          path = "".join(kapsul(*c) for c in bars)
+          def vektor(size):
+              return (f'<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="{size}dp" android:height="{size}dp" '
+                      f'android:viewportWidth="1080" android:viewportHeight="1080"><path android:fillColor="#FFFFFFFF" android:pathData="{path}"/></vector>\n')
+          (d / "ryvon_logo.xml").write_text(vektor(108))
+          res = Path("androidApp/src/main/res")
+          (res / "drawable/ryvon_fg.xml").write_text(vektor(108))
+          (res / "drawable/ryvon_bg.xml").write_text('<shape xmlns:android="http://schemas.android.com/apk/res/android"><solid android:color="#FF000000"/></shape>\n')
+          (res / "mipmap-anydpi/ic_launcher.xml").write_text(
+              '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">'
+              '<background android:drawable="@drawable/ryvon_bg"/><foreground android:drawable="@drawable/ryvon_fg"/>'
+              '<monochrome android:drawable="@drawable/ryvon_fg"/></adaptive-icon>\n')
           PY
 
-      - name: Versi Embun
+      - name: Versi Ryvon
         working-directory: source
         run: |
           sed -i 's/^appVersion=.*/appVersion=0.1.0/' gradle.properties
@@ -94,33 +160,219 @@ jobs:
           grep -q 'versionCode = 1$' androidApp/build.gradle.kts
           ! grep -q '"UPDATER_ENABLED", "true"' androidApp/build.gradle.kts
 
-      - name: Setup Java 25
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-
-      - name: Build APK
+      - name: Ganti teks Metrolist
         working-directory: source
         run: |
-          chmod +x gradlew
-          ./gradlew :androidApp:assembleDebug --no-daemon
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          def ganti(m):
+              name, body = m.group(2), m.group(3)
+              if re.search("license|licence|credit|contributor", name, re.I) or re.search("GPL|MetrolistGroup|://", body):
+                  return m.group(0)
+              return m.group(1) + body.replace("Metrolist", "Ryvon") + m.group(4)
+          n = 0
+          for root in ("shared/src", "androidApp/src"):
+              for p in Path(root).rglob("strings*.xml"):
+                  s = p.read_text()
+                  t = re.sub(r'(<(?:string|item)\b[^>]*?(?:name="([^"]*)")?[^>]*(?<!/)>)(.*?)(</(?:string|item)>)', lambda m: ganti(type("M", (), {"group": lambda self, i: m.group(i) or ""})()), s, flags=re.S)
+                  if t != s:
+                      p.write_text(t)
+                      n += 1
+          assert n > 0
+          print(n, "file diubah")
+          PY
 
-      - name: Verify APK
+      - name: Loading screen dan api streak
+        working-directory: source
         run: |
-          APK=$(find source/androidApp/build/outputs/apk -name '*.apk' | head -n 1)
-          echo "APK_PATH=$APK"
-          ls -lh "$APK"
-          file "$APK"
-          unzip -t "$APK"
-          BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
-          "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
-          "$BUILD_TOOLS/aapt" dump badging "$APK" | head -n 15
-          sha256sum "$APK"
+          python3 - <<'PY'
+          KODE = r'''package com.metrolist.android.ui.screens
+          
+          import androidx.compose.animation.core.*
+          import androidx.compose.foundation.Canvas
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.runtime.saveable.rememberSaveable
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.alpha
+          import androidx.compose.ui.geometry.CornerRadius
+          import androidx.compose.ui.geometry.Offset
+          import androidx.compose.ui.geometry.Size
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.graphics.Path
+          import androidx.compose.ui.graphics.drawscope.scale
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import androidx.compose.ui.zIndex
+          import androidx.lifecycle.compose.collectAsStateWithLifecycle
+          import com.metrolist.shared.db.MusicDatabase
+          import kotlinx.coroutines.delay
+          
+          @Composable
+          fun RyvonSplash() {
+              var selesai by rememberSaveable { mutableStateOf(false) }
+              if (selesai) return
+              val t = remember { Animatable(0f) }
+              LaunchedEffect(Unit) {
+                  t.animateTo(1f, tween(2200, easing = LinearEasing))
+                  delay(300)
+                  selesai = true
+              }
+              Column(
+                  Modifier.zIndex(10f).fillMaxSize().background(Color(0xFFF4F5F7)).clickable {},
+                  verticalArrangement = Arrangement.Center,
+                  horizontalAlignment = Alignment.CenterHorizontally,
+              ) {
+                  Canvas(Modifier.size(110.dp, 100.dp)) {
+                      val u = size.width / 562f
+                      val bars = listOf(
+                          floatArrayOf(0f, 0f, 87f, 97f), floatArrayOf(119f, 0f, 87f, 248f), floatArrayOf(238f, 87f, 87f, 421f),
+                          floatArrayOf(357f, 0f, 87f, 248f), floatArrayOf(475f, 0f, 87f, 97f),
+                      )
+                      bars.forEachIndexed { i, b ->
+                          val tumbuh = FastOutSlowInEasing.transform(((t.value - i * 0.08f) / 0.3f).coerceIn(0f, 1f))
+                          if (tumbuh > 0f) {
+                              drawRoundRect(
+                                  Color(0xFF101217), Offset(b[0] * u, b[1] * u), Size(b[2] * u, b[3] * u * tumbuh),
+                                  CornerRadius(b[2] * u / 2),
+                              )
+                          }
+                      }
+                  }
+                  Row(Modifier.padding(top = 18.dp)) {
+                      "Ryvon".forEachIndexed { i, c ->
+                          Text(
+                              c.toString(), color = Color(0xFF101217), fontSize = 32.sp, fontWeight = FontWeight.ExtraBold,
+                              modifier = Modifier.alpha(((t.value - 0.55f - i * 0.06f) / 0.15f).coerceIn(0f, 1f)),
+                          )
+                      }
+                  }
+              }
+          }
+          
+          @Composable
+          private fun Api(nyala: Boolean, modifier: Modifier) {
+              val gerak = rememberInfiniteTransition(label = "api")
+              val f by gerak.animateFloat(
+                  0f, 1f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "f",
+              )
+              val g = if (nyala) f else 0.5f
+              Canvas(modifier) {
+                  val w = size.width
+                  val h = size.height
+                  fun lidah(goyang: Float) = Path().apply {
+                      moveTo(w * (0.5f + goyang), h * 0.04f)
+                      cubicTo(w * 0.62f, h * 0.28f, w * 0.90f, h * 0.42f, w * 0.88f, h * 0.66f)
+                      cubicTo(w * 0.86f, h * 0.88f, w * 0.70f, h * 0.98f, w * 0.50f, h * 0.98f)
+                      cubicTo(w * 0.28f, h * 0.98f, w * 0.12f, h * 0.86f, w * 0.12f, h * 0.65f)
+                      cubicTo(w * 0.12f, h * 0.42f, w * 0.38f, h * 0.30f, w * (0.5f + goyang), h * 0.04f)
+                      close()
+                  }
+                  val goyang = (g - 0.5f) * 0.10f
+                  scale(1f, 0.96f + g * 0.04f, Offset(w / 2, h)) {
+                      drawPath(lidah(goyang), if (nyala) Color(0xFFF59E0B) else Color(0xFFB8BCC4))
+                  }
+                  scale(0.55f, 0.55f + (1f - g) * 0.06f, Offset(w / 2, h * 0.94f)) {
+                      drawPath(lidah(-goyang), if (nyala) Color(0xFFFDE047) else Color(0xFFE3E5E9))
+                  }
+              }
+          }
+          
+          @Composable
+          fun RyvonStreakCard(database: MusicDatabase) {
+              val events by remember(database) { database.dao().events() }.collectAsStateWithLifecycle(emptyList())
+              val hari = remember(events) { events.map { java.time.LocalDate.parse(it.event.timestamp.date.toString()) }.toSortedSet() }
+              val today = java.time.LocalDate.now()
+              var d = if (today in hari) today else today.minusDays(1)
+              var streak = 0
+              while (d in hari) {
+                  streak++
+                  d = d.minusDays(1)
+              }
+              var terpanjang = 0
+              var jalan = 0
+              var sebelum: java.time.LocalDate? = null
+              hari.forEach {
+                  jalan = if (sebelum?.plusDays(1) == it) jalan + 1 else 1
+                  terpanjang = maxOf(terpanjang, jalan)
+                  sebelum = it
+              }
+              val nyala = today in hari
+              var detail by remember { mutableStateOf(false) }
+              Card(onClick = { detail = true }, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                  Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                      Api(nyala, Modifier.size(72.dp, 88.dp))
+                      Column(Modifier.padding(start = 20.dp)) {
+                          Text(streak.toString(), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                          Text("hari beruntun", style = MaterialTheme.typography.titleMedium)
+                          Text(
+                              if (nyala) "Api hari ini sudah nyala" else "Putar lagu untuk menyalakan api",
+                              style = MaterialTheme.typography.bodySmall,
+                          )
+                      }
+                  }
+              }
+              if (detail) {
+                  AlertDialog(
+                      onDismissRequest = { detail = false },
+                      confirmButton = { TextButton(onClick = { detail = false }) { Text("Tutup") } },
+                      title = { Text("$streak hari beruntun") },
+                      text = {
+                          Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                              Api(nyala, Modifier.size(120.dp, 146.dp))
+                              Text("Terpanjang: $terpanjang hari", Modifier.padding(top = 12.dp))
+                              Text("Total hari bermusik: ${hari.size}")
+                          }
+                      },
+                  )
+              }
+          }
+          '''
+          from pathlib import Path
+          base = Path("androidApp/src/main/kotlin/com/metrolist/android")
+          (base / "ui/screens/Ryvon.kt").write_text(KODE)
+          def ubah(f, lama, baru):
+              s = f.read_text()
+              assert s.count(lama) == 1, (f.name, lama)
+              f.write_text(s.replace(lama, baru))
+          h = base / "ui/screens/HomeScreen.kt"
+          chip = "                        item {\n                            ChipShelf(\n"
+          ubah(h, chip, "                        item(key = \"ryvon_streak\") { RyvonStreakCard(database) }\n" + chip)
+          m = base / "MainActivity.kt"
+          kotak = "startupPresentation.contentLaidOut = true }) {\n"
+          ubah(m, kotak, kotak + "                    com.metrolist.android.ui.screens.RyvonSplash()\n")
+          PY
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Embun-APK
-          path: source/androidApp/build/outputs/apk/**/*.apk
-          if-no-files-found: error
+      - name: Menu kaca, jelly, dan atur suara
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          base = Path("shared/src/commonMain")
+          def ubah(f, lama, baru):
+              s = f.read_text()
+              assert s.count(lama) == 1, (f.name, lama)
+              f.write_text(s.replace(lama, baru))
+          def impor(f, *nama):
+              s = f.read_text()
+              i = s.index("\nimport ") + 1
+              f.write_text(s[:i] + "".join(f"import {n}\n" for n in nama if f"import {n}\n" not in s) + s[i:])
+          
+          # Menu mengambang aktif dari awal
+          ubah(base / "kotlin/com/metrolist/shared/settings/Settings.kt",
+               "preference(FloatingNavBarKey, false)", "preference(FloatingNavBarKey, true)")
+          
+          # Menu kaca + jelly
+          n = base / "kotlin/com/metrolist/shared/ui/navigation/FloatingNavigationBar.kt"
+          ubah(n, "color = MaterialTheme.colorScheme.surfaceContainer,\n            contentColor",
+                  "color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),\n            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.7f)),\n            contentColor")
+          ubah(n, "else MaterialTheme.colorScheme.surfaceContainer,\n                label",
+                  "else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),\n                label")
+          ubah(n, "modifier = Modifier.s
