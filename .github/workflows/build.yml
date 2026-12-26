@@ -217,6 +217,13 @@ jobs:
           KODE = r'''package com.metrolist.android.ui.screens
           
           import androidx.compose.animation.core.*
+          import androidx.compose.foundation.BorderStroke
+          import androidx.compose.foundation.interaction.MutableInteractionSource
+          import androidx.compose.foundation.interaction.collectIsPressedAsState
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.ui.graphics.Brush
+          import androidx.compose.ui.graphics.graphicsLayer
+          import androidx.compose.ui.platform.LocalContext
           import androidx.compose.foundation.Canvas
           import androidx.compose.foundation.background
           import androidx.compose.foundation.clickable
@@ -284,80 +291,214 @@ jobs:
           }
           
           @Composable
-          private fun Api(nyala: Boolean, modifier: Modifier) {
+          private fun Api(nyala: Boolean, animasi: Boolean, modifier: Modifier) {
               val gerak = rememberInfiniteTransition(label = "api")
               val f by gerak.animateFloat(
-                  0f, 1f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "f",
+                  0f, 1f, infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "f",
               )
-              val g = if (nyala) f else 0.5f
+              val naik by gerak.animateFloat(
+                  0f, 1f, infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart), label = "naik",
+              )
               Canvas(modifier) {
                   val w = size.width
                   val h = size.height
-                  fun lidah(goyang: Float) = Path().apply {
-                      moveTo(w * (0.5f + goyang), h * 0.04f)
-                      cubicTo(w * 0.62f, h * 0.28f, w * 0.90f, h * 0.42f, w * 0.88f, h * 0.66f)
-                      cubicTo(w * 0.86f, h * 0.88f, w * 0.70f, h * 0.98f, w * 0.50f, h * 0.98f)
-                      cubicTo(w * 0.28f, h * 0.98f, w * 0.12f, h * 0.86f, w * 0.12f, h * 0.65f)
-                      cubicTo(w * 0.12f, h * 0.42f, w * 0.38f, h * 0.30f, w * (0.5f + goyang), h * 0.04f)
+                  val g = if (animasi) f else 0.5f
+                  fun tetes(goyang: Float) = Path().apply {
+                      moveTo(w * (0.52f + goyang), h * 0.03f)
+                      cubicTo(w * 0.60f, h * 0.24f, w * 0.90f, h * 0.38f, w * 0.89f, h * 0.64f)
+                      cubicTo(w * 0.88f, h * 0.84f, w * 0.72f, h * 0.93f, w * 0.50f, h * 0.93f)
+                      cubicTo(w * 0.27f, h * 0.93f, w * 0.11f, h * 0.83f, w * 0.11f, h * 0.63f)
+                      cubicTo(w * 0.11f, h * 0.40f, w * 0.40f, h * 0.30f, w * (0.52f + goyang), h * 0.03f)
                       close()
                   }
-                  val goyang = (g - 0.5f) * 0.10f
-                  scale(1f, 0.96f + g * 0.04f, Offset(w / 2, h)) {
-                      drawPath(lidah(goyang), if (nyala) Color(0xFFF59E0B) else Color(0xFFB8BCC4))
+                  val goyang = (g - 0.5f) * 0.07f
+                  drawOval(Color(0x33F59E0B), Offset(w * 0.12f, h * 0.90f), Size(w * 0.76f, h * 0.09f))
+                  val luar = if (nyala) listOf(Color(0xFFFFC107), Color(0xFFE89300)) else listOf(Color(0xFFD5D8DE), Color(0xFFAEB3BC))
+                  scale(1f, 0.97f + g * 0.03f, Offset(w / 2, h * 0.93f)) {
+                      drawPath(tetes(goyang), Brush.verticalGradient(luar))
                   }
-                  scale(0.55f, 0.55f + (1f - g) * 0.06f, Offset(w / 2, h * 0.94f)) {
-                      drawPath(lidah(-goyang), if (nyala) Color(0xFFFDE047) else Color(0xFFE3E5E9))
+                  val dalam = if (nyala) listOf(Color(0xFFFFF3A0), Color(0xFFFFCF33)) else listOf(Color(0xFFF1F2F4), Color(0xFFDADDE2))
+                  scale(0.54f, 0.54f + (1f - g) * 0.04f, Offset(w / 2, h * 0.88f)) {
+                      drawPath(tetes(-goyang), Brush.radialGradient(dalam, Offset(w / 2, h * 0.68f), w * 0.55f))
+                  }
+                  if (nyala && animasi) {
+                      listOf(0.22f to 0f, 0.74f to 0.37f, 0.45f to 0.68f).forEach { (x, mulai) ->
+                          val p = (naik + mulai) % 1f
+                          drawCircle(Color(0xFFFFD54F).copy(alpha = 1f - p), w * 0.022f, Offset(w * x, h * (0.55f - p * 0.5f)))
+                      }
                   }
               }
           }
           
-          @Composable
-          fun RyvonStreakCard(database: MusicDatabase) {
-              val events by remember(database) { database.dao().events() }.collectAsStateWithLifecycle(emptyList())
-              val hari = remember(events) { events.map { java.time.LocalDate.parse(it.event.timestamp.date.toString()) }.toSortedSet() }
-              val today = java.time.LocalDate.now()
-              var d = if (today in hari) today else today.minusDays(1)
-              var streak = 0
-              while (d in hari) {
-                  streak++
-                  d = d.minusDays(1)
+          private class Streak(val kini: Int, val terpanjang: Int, val total: Int, val sisa: Int, val nyala: Boolean)
+          
+          // Hari yang terlewat ditambal otomatis, paling banyak 4 hari per bulan.
+          private fun hitung(hari: Collection<java.time.LocalDate>, today: java.time.LocalDate): Streak {
+              val pakai = mutableMapOf<java.time.YearMonth, Int>()
+              fun tambal(dari: java.time.LocalDate, sampai: java.time.LocalDate): Boolean {
+                  if (java.time.temporal.ChronoUnit.DAYS.between(dari, sampai) > 9) return false
+                  val bolong = generateSequence(dari.plusDays(1)) { it.plusDays(1) }.takeWhile { it < sampai }.toList()
+                  val perlu = bolong.groupingBy { java.time.YearMonth.from(it) }.eachCount()
+                  if (perlu.any { (bulan, n) -> (pakai[bulan] ?: 0) + n > 4 }) return false
+                  perlu.forEach { (bulan, n) -> pakai[bulan] = (pakai[bulan] ?: 0) + n }
+                  return true
               }
-              var terpanjang = 0
               var jalan = 0
+              var terpanjang = 0
               var sebelum: java.time.LocalDate? = null
-              hari.forEach {
-                  jalan = if (sebelum?.plusDays(1) == it) jalan + 1 else 1
+              hari.filter { it <= today }.sorted().forEach {
+                  val lama = sebelum
+                  jalan = if (lama != null && tambal(lama, it)) jalan + 1 else 1
                   terpanjang = maxOf(terpanjang, jalan)
                   sebelum = it
               }
-              val nyala = today in hari
+              val akhir = sebelum
+              val kini = if (akhir != null && (akhir == today || tambal(akhir, today))) jalan else 0
+              return Streak(kini, terpanjang, hari.size, 4 - (pakai[java.time.YearMonth.from(today)] ?: 0), today in hari)
+          }
+          
+          private val tingkat = listOf(0 to "01 Common", 7 to "02 Rare", 30 to "03 Epic", 100 to "04 Legendary", 365 to "05 Mythic")
+          
+          @Composable
+          private fun Kaca(modifier: Modifier = Modifier, onClick: () -> Unit, isi: @Composable () -> Unit) {
+              val sentuh = remember { MutableInteractionSource() }
+              val ditekan by sentuh.collectIsPressedAsState()
+              val skala by animateFloatAsState(if (ditekan) 0.96f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "skala")
+              Surface(
+                  onClick = onClick,
+                  modifier = modifier.graphicsLayer { scaleX = skala; scaleY = skala },
+                  shape = RoundedCornerShape(28.dp),
+                  color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.78f),
+                  border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+                  interactionSource = sentuh,
+                  content = isi,
+              )
+          }
+          
+          @Composable
+          private fun Angka(nilai: String, nama: String) {
+              Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                  Text(nilai, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                  Text(nama, style = MaterialTheme.typography.labelSmall)
+              }
+          }
+          
+          @Composable
+          private fun Saklar(nama: String, aktif: Boolean, ubah: (Boolean) -> Unit) {
+              Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                  Text(nama, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                  Switch(
+                      checked = aktif,
+                      onCheckedChange = ubah,
+                      colors = SwitchDefaults.colors(checkedTrackColor = Color.Black, checkedThumbColor = Color.White),
+                  )
+              }
+          }
+          
+          @OptIn(ExperimentalMaterial3Api::class)
+          @Composable
+          fun RyvonStreakCard(database: MusicDatabase) {
+              val events by remember(database) { database.dao().events() }.collectAsStateWithLifecycle(emptyList())
+              val hari = remember(events) { events.map { java.time.LocalDate.parse(it.event.timestamp.date.toString()) }.toSet() }
+              val today = java.time.LocalDate.now()
+              val s = remember(hari, today) { hitung(hari, today) }
+              val context = LocalContext.current
+              val simpan = remember { context.getSharedPreferences("ryvon_streak", android.content.Context.MODE_PRIVATE) }
+              var tampil by remember { mutableStateOf(simpan.getBoolean("tampil", true)) }
+              var animasi by remember { mutableStateOf(simpan.getBoolean("animasi", true)) }
               var detail by remember { mutableStateOf(false) }
-              Card(onClick = { detail = true }, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                  Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                      Api(nyala, Modifier.size(72.dp, 88.dp))
-                      Column(Modifier.padding(start = 20.dp)) {
-                          Text(streak.toString(), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                          Text("hari beruntun", style = MaterialTheme.typography.titleMedium)
-                          Text(
-                              if (nyala) "Api hari ini sudah nyala" else "Putar lagu untuk menyalakan api",
-                              style = MaterialTheme.typography.bodySmall,
-                          )
+              var info by remember { mutableStateOf(false) }
+              val level = tingkat.last { s.kini >= it.first }
+              val berikut = tingkat.firstOrNull { s.kini < it.first }
+          
+              Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                  Text(
+                      today.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM", java.util.Locale.forLanguageTag("id-ID"))),
+                      modifier = Modifier.padding(bottom = 8.dp),
+                      style = MaterialTheme.typography.labelLarge,
+                  )
+                  if (tampil) {
+                      Kaca(Modifier.fillMaxWidth(), { detail = true }) {
+                          Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                              Api(s.nyala, animasi, Modifier.size(76.dp, 92.dp))
+                              Column(Modifier.padding(start = 20.dp).weight(1f)) {
+                                  Text(s.kini.toString(), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                                  Text("hari beruntun", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                  Text(level.second, style = MaterialTheme.typography.bodyMedium)
+                              }
+                              Text("›", style = MaterialTheme.typography.headlineMedium)
+                          }
                       }
+                  } else {
+                      TextButton(onClick = { detail = true }) { Text("Streak: ${s.kini} hari ›") }
                   }
               }
+          
               if (detail) {
-                  AlertDialog(
+                  ModalBottomSheet(
                       onDismissRequest = { detail = false },
-                      confirmButton = { TextButton(onClick = { detail = false }) { Text("Tutup") } },
-                      title = { Text("$streak hari beruntun") },
-                      text = {
-                          Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                              Api(nyala, Modifier.size(120.dp, 146.dp))
-                              Text("Terpanjang: $terpanjang hari", Modifier.padding(top = 12.dp))
-                              Text("Total hari bermusik: ${hari.size}")
+                      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                      shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
+                      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.94f),
+                  ) {
+                      val angka by animateIntAsState(s.kini, tween(900), label = "angka")
+                      val maju by animateFloatAsState(
+                          if (berikut == null) 1f else (s.kini - level.first).toFloat() / (berikut.first - level.first),
+                          tween(900), label = "maju",
+                      )
+                      Column(
+                          Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
+                          verticalArrangement = Arrangement.spacedBy(14.dp),
+                      ) {
+                          Row(verticalAlignment = Alignment.CenterVertically) {
+                              Api(s.nyala, animasi, Modifier.size(112.dp, 136.dp))
+                              Column(Modifier.padding(start = 20.dp).weight(1f)) {
+                                  Text(level.second, style = MaterialTheme.typography.labelLarge)
+                                  Text(angka.toString(), style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
+                                  Text("hari beruntun")
+                              }
+                              Column {
+                                  TextButton(onClick = {
+                                      val kirim = android.content.Intent(android.content.Intent.ACTION_SEND)
+                                          .setType("text/plain")
+                                          .putExtra(android.content.Intent.EXTRA_TEXT, "Streak musikku di Ryvon: ${s.kini} hari beruntun (${level.second})")
+                                      context.startActivity(android.content.Intent.createChooser(kirim, "Bagikan streak"))
+                                  }) { Text("Bagikan") }
+                                  TextButton(onClick = { info = !info }) { Text("Info") }
+                              }
                           }
-                      },
-                  )
+                          if (info) {
+                              Text(
+                                  "Putar lagu setiap hari supaya api tetap menyala. Hari yang terlewat ditambal otomatis, maksimal 4 hari per bulan.\n\n01 Common: awal\n02 Rare: 7 hari\n03 Epic: 30 hari\n04 Legendary: 100 hari\n05 Mythic: 365 hari",
+                                  style = MaterialTheme.typography.bodySmall,
+                              )
+                          }
+                          Text(
+                              if (berikut == null) "Tingkat tertinggi tercapai" else "${berikut.first - s.kini} hari lagi menuju ${berikut.second}",
+                              fontWeight = FontWeight.Bold,
+                          )
+                          LinearProgressIndicator(
+                              progress = { maju },
+                              modifier = Modifier.fillMaxWidth().height(8.dp),
+                              color = Color.Black,
+                          )
+                          Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                              Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                  Angka("${s.terpanjang}", "Terpanjang")
+                                  Angka("${s.total}", "Hari bermusik")
+                                  Angka("${s.sisa}/4", "Pemulihan")
+                              }
+                          }
+                          Saklar("Tampilkan streak di Beranda", tampil) {
+                              tampil = it
+                              simpan.edit().putBoolean("tampil", it).apply()
+                          }
+                          Saklar("Animasi streak", animasi) {
+                              animasi = it
+                              simpan.edit().putBoolean("animasi", it).apply()
+                          }
+                      }
+                  }
               }
           }
           '''
@@ -474,14 +615,38 @@ jobs:
           # Nama tab dan tanggal di Beranda
           for x in (base / "composeResources").glob("values-in/strings.xml"):
               x.write_text(x.read_text().replace(">Koleksi<", ">Pustaka<"))
-          r = Path("androidApp/src/main/kotlin/com/metrolist/android/ui/screens/Ryvon.kt")
-          ubah(r, "    Card(onClick = { detail = true }",
-          """    Text(
-                  today.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM", java.util.Locale.forLanguageTag("id-ID"))),
-                  modifier = Modifier.padding(start = 16.dp, top = 8.dp),
-                  style = MaterialTheme.typography.labelLarge,
-              )
-              Card(onClick = { detail = true }""")
+          PY
+
+      - name: Tema putih, teks hitam
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("androidApp/src/main/kotlin/com/metrolist/android/ui/theme/Theme.kt")
+          s = p.read_text()
+          awal = "    val context = LocalContext.current\n    val view = LocalView.current\n"
+          assert s.count(awal) == 1
+          s = s.replace(awal, "    val darkTheme = false\n" + awal)
+          lama = "val animatedColorScheme = animateColorScheme(colorScheme, motionScheme)\n    val background = colorScheme.surface.toArgb()"
+          assert s.count(lama) == 1
+          h = "Color.Black"
+          p1 = "Color.White"
+          abu = "Color(0xFFF2F2F2)"
+          isi = {
+              "primary": h, "onPrimary": p1, "primaryContainer": abu, "onPrimaryContainer": h, "inversePrimary": p1,
+              "secondary": h, "onSecondary": p1, "secondaryContainer": "Color(0xFFE8E8E8)", "onSecondaryContainer": h,
+              "tertiary": h, "onTertiary": p1, "tertiaryContainer": abu, "onTertiaryContainer": h,
+              "background": p1, "onBackground": h, "surface": p1, "onSurface": h,
+              "surfaceVariant": abu, "onSurfaceVariant": "Color(0xFF444444)", "surfaceTint": p1,
+              "surfaceBright": p1, "surfaceDim": abu, "surfaceContainerLowest": p1,
+              "surfaceContainerLow": "Color(0xFFFAFAFA)", "surfaceContainer": "Color(0xFFF7F7F7)",
+              "surfaceContainerHigh": abu, "surfaceContainerHighest": "Color(0xFFEDEDED)",
+              "outline": "Color(0xFF777777)", "outlineVariant": "Color(0xFFDDDDDD)",
+          }
+          putih = "androidx.compose.material3.lightColorScheme(" + ", ".join(f"{k} = {v}" for k, v in isi.items()) + ")"
+          baru = f"val animatedColorScheme = {putih}\n    val background = animatedColorScheme.surface.toArgb()"
+          s = s.replace(lama, baru)
+          p.write_text(s)
           PY
 
       - name: Setup Java 25
