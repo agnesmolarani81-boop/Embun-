@@ -26,6 +26,16 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Upload source tampilan
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ryvon-source
+          path: |
+            source/shared/src/commonMain/kotlin/com/metrolist/shared/ui
+            source/androidApp/src/main/kotlin/com/metrolist/android/ui
+            source/androidApp/src/main/kotlin/com/metrolist/android/MainActivity.kt
+            source/androidApp/src/*/AndroidManifest.xml
+
       - name: Disable optional Develocity plugin
         working-directory: source
         run: |
@@ -540,11 +550,11 @@ jobs:
           # Menu kaca + jelly
           n = base / "kotlin/com/metrolist/shared/ui/navigation/FloatingNavigationBar.kt"
           ubah(n, "color = MaterialTheme.colorScheme.surfaceContainer,\n            contentColor",
-                  "color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),\n            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.7f)),\n            contentColor")
+                  "color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.66f),\n            border = BorderStroke(1.2.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.White, Color.Black.copy(alpha = 0.10f), Color.White))),\n            contentColor")
           ubah(n, "else MaterialTheme.colorScheme.surfaceContainer,\n                label",
-                  "else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),\n                label")
+                  "else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.66f),\n                label")
           ubah(n, "modifier = Modifier.size(FloatingBarHeight).then(itemModifier(separateItem.key)),",
-                  "modifier = Modifier.size(FloatingBarHeight).then(itemModifier(separateItem.key)),\n                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.7f)),")
+                  "modifier = Modifier.size(FloatingBarHeight).then(itemModifier(separateItem.key)),\n                border = BorderStroke(1.2.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.White, Color.Black.copy(alpha = 0.10f), Color.White))),")
           s = n.read_text()
           assert s.count("shadowElevation = FloatingBarShadow,") == 2
           s = s.replace("shadowElevation = FloatingBarShadow,", "shadowElevation = 0.dp,")
@@ -563,6 +573,7 @@ jobs:
                           .width(76.dp)
                           .clip(CircleShape)
                           .background(indicator)
+                          .then(if (selected) Modifier.border(BorderStroke(1.2.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.White, Color.Black.copy(alpha = 0.10f), Color.White))), CircleShape) else Modifier)
                           .focusOutline(CircleShape)
                           .selectable(
                               selected = selected,
@@ -587,7 +598,7 @@ jobs:
           }
           """
           n.write_text(s)
-          impor(n, "androidx.compose.foundation.BorderStroke", "androidx.compose.foundation.layout.Column",
+          impor(n, "androidx.compose.foundation.BorderStroke", "androidx.compose.foundation.border", "androidx.compose.foundation.layout.Column",
                 "androidx.compose.foundation.interaction.collectIsPressedAsState", "androidx.compose.animation.core.animateFloatAsState",
                 "androidx.compose.ui.graphics.Color", "androidx.compose.ui.graphics.graphicsLayer")
           
@@ -657,16 +668,22 @@ jobs:
           from pathlib import Path
           src = Path("androidApp/src")
 
-          # Ikon: semua manifest (termasuk debug) pakai ikon Ryvon
-          d = src / "main/res/mipmap-anydpi-v26"
-          (d / "ryvon_icon.xml").write_text((d / "ic_launcher.xml").read_text())
+          # Ikon: timpa semua ikon launcher di semua varian (main, debug, dll)
+          icon = (src / "main/res/mipmap-anydpi-v26/ic_launcher.xml").read_text()
+          for f in list(src.glob("*/res/mipmap*/*")):
+              if f.stem.startswith(("ic_launcher", "app_icon")) and not f.stem.endswith(("foreground", "background", "monochrome")):
+                  d = f.parent.parent / "mipmap-anydpi-v26"
+                  d.mkdir(exist_ok=True)
+                  (d / f"{f.stem}.xml").write_text(icon)
+                  print("timpa:", d / f"{f.stem}.xml")
+          (src / "main/res/mipmap-anydpi-v26/ryvon_icon.xml").write_text(icon)
           n = 0
           for m in src.rglob("AndroidManifest.xml"):
               t = m.read_text()
-              t, k = re.subn(r'android:(icon|roundIcon)="@[^"]*"', r'android:\1="@mipmap/ryvon_icon"', t)
+              print("ikon lama:", m, sorted(set(re.findall(r'android:(?:icon|roundIcon)="([^"]*)"', t))))
+              t, k = re.subn(r'android:(icon|roundIcon)="[^"]*"', r'android:\1="@mipmap/ryvon_icon"', t)
               if k:
                   m.write_text(t)
-                  print("ikon:", m, k)
                   n += k
           assert n > 0
 
@@ -714,6 +731,18 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
           "$BUILD_TOOLS/aapt" dump badging "$APK" | head -n 15
           sha256sum "$APK"
+
+      - name: Laporan ikon
+        run: |
+          APK=$(find source/androidApp/build/outputs/apk -name '*.apk' | head -n 1)
+          BT=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          "$BT/aapt" dump badging "$APK" | grep -E "^(package|application|launchable)" | tee laporan-ikon.txt
+
+      - name: Upload laporan ikon
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ryvon-laporan
+          path: laporan-ikon.txt
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
