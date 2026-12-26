@@ -649,6 +649,39 @@ jobs:
           p.write_text(s)
           PY
 
+      - name: Ikon Ryvon dan lewati intro
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          src = Path("androidApp/src")
+
+          # Ikon: semua manifest (termasuk debug) pakai ikon Ryvon
+          d = src / "main/res/mipmap-anydpi-v26"
+          (d / "ryvon_icon.xml").write_text((d / "ic_launcher.xml").read_text())
+          n = 0
+          for m in src.rglob("AndroidManifest.xml"):
+              t = m.read_text()
+              t, k = re.subn(r'android:(icon|roundIcon)="@[^"]*"', r'android:\1="@mipmap/ryvon_icon"', t)
+              if k:
+                  m.write_text(t)
+                  print("ikon:", m, k)
+                  n += k
+          assert n > 0
+
+          # Intro 6 langkah: anggap sudah selesai
+          n = 0
+          for p in src.rglob("*.kt"):
+              t = p.read_text()
+              t, k = re.subn(r"(?<![\w.])(?:\w+\??\.)*onboardingManager\.isComplete\b", "true", t)
+              if k:
+                  p.write_text(t)
+                  print("intro:", p, k)
+                  n += k
+          assert n > 0, "onboardingManager.isComplete tidak ditemukan"
+          PY
+
       - name: Setup Java 25
         uses: actions/setup-java@v4
         with:
@@ -659,7 +692,16 @@ jobs:
         working-directory: source
         run: |
           chmod +x gradlew
-          ./gradlew :androidApp:assembleDebug --no-daemon
+          set -o pipefail
+          ./gradlew :androidApp:assembleDebug --no-daemon 2>&1 | tee ../build-log.txt
+
+      - name: Upload log kalau gagal
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ryvon-log
+          path: build-log.txt
+          if-no-files-found: ignore
 
       - name: Verify APK
         run: |
