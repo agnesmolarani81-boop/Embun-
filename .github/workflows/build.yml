@@ -36,8 +36,63 @@ jobs:
           s = p.read_text()
           s = s.replace(">Metrolist Debug<", ">Embun<")
           s = s.replace(">Metrolist<", ">Embun<")
+          s = s.replace(">Metrolist (%1$s)<", ">Embun (%1$s)<")
+          assert ">Embun (%1$s)<" in s
           p.write_text(s)
           PY
+
+      - name: Warna tema Embun
+        working-directory: source
+        run: |
+          sed -i 's/val DefaultThemeColor = Color(0xFF6750A4)/val DefaultThemeColor = Color(0xFF5B8DEF)/' shared/src/commonMain/kotlin/com/metrolist/shared/ui/theme/CommonTheme.kt
+          sed -i 's/val useSystemDynamicColor = .*/val useSystemDynamicColor = false/' androidApp/src/main/kotlin/com/metrolist/android/ui/theme/Theme.kt
+          grep -q '0xFF5B8DEF' shared/src/commonMain/kotlin/com/metrolist/shared/ui/theme/CommonTheme.kt
+          grep -q 'useSystemDynamicColor = false' androidApp/src/main/kotlin/com/metrolist/android/ui/theme/Theme.kt
+
+      - name: Halaman Tentang
+        working-directory: source
+        env:
+          NAMA: "Cyra"
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          base = Path("shared/src/commonMain")
+          p = base / "kotlin/com/metrolist/shared/ui/screens/AboutScreen.kt"
+          s = p.read_text()
+          a = s.index("            CommunitySection(")
+          b = s.index("            Text(\n                text = text.licenseDescription")
+          nama = os.environ["NAMA"].replace("\\", "").replace('"', "").replace("$", "")
+          card = """            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = colorScheme.surfaceContainer) {
+                          Column(Modifier.padding(20.dp)) {
+                              Text("@NAMA@", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                              Text("Pengembang", color = colorScheme.onSurfaceVariant)
+                          }
+                      }
+
+                      Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = colorScheme.surfaceContainer) {
+                          Column(Modifier.padding(20.dp)) {
+                              Text("Berdasarkan Metrolist", fontWeight = FontWeight.Bold)
+                              Text("Embun dikembangkan dari Metrolist oleh MetrolistGroup dan para kontributornya.", color = colorScheme.onSurfaceVariant)
+                          }
+                      }
+
+          """.replace("@NAMA@", nama)
+          p.write_text(s[:a] + card + s[b:])
+          x = base / "composeResources/values/strings.xml"
+          t = x.read_text().replace(">GPL-3.0 MetrolistGroup<", "><")
+          x.write_text(t)
+          PY
+
+      - name: Versi Embun
+        working-directory: source
+        run: |
+          sed -i 's/^appVersion=.*/appVersion=0.1.0/' gradle.properties
+          sed -i 's/"UPDATER_ENABLED", "true"/"UPDATER_ENABLED", "false"/' androidApp/build.gradle.kts
+          grep -qx 'appVersion=0.1.0' gradle.properties
+          sed -i 's/versionCode = 157$/versionCode = 1/' androidApp/build.gradle.kts
+          grep -q 'versionCode = 1$' androidApp/build.gradle.kts
+          ! grep -q '"UPDATER_ENABLED", "true"' androidApp/build.gradle.kts
 
       - name: Setup Java 25
         uses: actions/setup-java@v4
