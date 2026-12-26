@@ -171,11 +171,10 @@ jobs:
           res = Path("androidApp/src/main/res")
           (res / "drawable/ryvon_fg.xml").write_text(vektor(108))
           (res / "drawable/ryvon_bg.xml").write_text('<shape xmlns:android="http://schemas.android.com/apk/res/android"><solid android:color="#FF000000"/></shape>\n')
-          (res / "mipmap-anydpi/ic_launcher.xml").write_text(
+          (res / "mipmap-anydpi-v26/ic_launcher.xml").write_text(
               '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">'
               '<background android:drawable="@drawable/ryvon_bg"/><foreground android:drawable="@drawable/ryvon_fg"/>'
               '<monochrome android:drawable="@drawable/ryvon_fg"/></adaptive-icon>\n')
-          (res / "mipmap-anydpi-v26/ic_launcher.xml").write_text((res / "mipmap-anydpi/ic_launcher.xml").read_text())
           PY
 
       - name: Versi Ryvon
