@@ -190,11 +190,11 @@ jobs:
       - name: Versi Ryvon
         working-directory: source
         run: |
-          sed -i 's/^appVersion=.*/appVersion=0.1.0/' gradle.properties
+          sed -i 's/^appVersion=.*/appVersion=0.1.1/' gradle.properties
           sed -i 's/"UPDATER_ENABLED", "true"/"UPDATER_ENABLED", "false"/' androidApp/build.gradle.kts
-          grep -qx 'appVersion=0.1.0' gradle.properties
-          sed -i 's/versionCode = 157$/versionCode = 1/' androidApp/build.gradle.kts
-          grep -q 'versionCode = 1$' androidApp/build.gradle.kts
+          grep -qx 'appVersion=0.1.1' gradle.properties
+          sed -i 's/versionCode = 157$/versionCode = 2/' androidApp/build.gradle.kts
+          grep -q 'versionCode = 2$' androidApp/build.gradle.kts
           ! grep -q '"UPDATER_ENABLED", "true"' androidApp/build.gradle.kts
 
       - name: Ganti teks Metrolist
@@ -367,7 +367,7 @@ jobs:
               return Streak(kini, terpanjang, hari.size, 4 - (pakai[java.time.YearMonth.from(today)] ?: 0), today in hari)
           }
           
-          private val tingkat = listOf(0 to "01 Common", 7 to "02 Rare", 30 to "03 Epic", 100 to "04 Legendary", 365 to "05 Mythic")
+          private val tingkat = listOf(0 to "Common", 7 to "Rare", 30 to "Epic", 100 to "Legendary", 365 to "Mythic")
           
           @Composable
           private fun Kaca(modifier: Modifier = Modifier, onClick: () -> Unit, isi: @Composable () -> Unit) {
@@ -479,7 +479,7 @@ jobs:
                           }
                           if (info) {
                               Text(
-                                  "Putar lagu setiap hari supaya api tetap menyala. Hari yang terlewat ditambal otomatis, maksimal 4 hari per bulan.\n\n01 Common: awal\n02 Rare: 7 hari\n03 Epic: 30 hari\n04 Legendary: 100 hari\n05 Mythic: 365 hari",
+                                  "Putar lagu setiap hari supaya api tetap menyala. Hari yang terlewat ditambal otomatis, maksimal 4 hari per bulan.\n\nCommon: awal\nRare: 7 hari\nEpic: 30 hari\nLegendary: 100 hari\nMythic: 365 hari",
                                   style = MaterialTheme.typography.bodySmall,
                               )
                           }
@@ -681,11 +681,20 @@ jobs:
           for m in src.rglob("AndroidManifest.xml"):
               t = m.read_text()
               print("ikon lama:", m, sorted(set(re.findall(r'android:(?:icon|roundIcon)="([^"]*)"', t))))
-              t, k = re.subn(r'android:(icon|roundIcon)="[^"]*"', r'android:\1="@mipmap/ryvon_icon"', t)
+              t, k = re.subn(r'android:(icon|roundIcon)="@mipmap/[^"]*"', r'android:\1="@mipmap/ryvon_icon"', t)
               if k:
                   m.write_text(t)
                   n += k
           assert n > 0
+
+          # Gambar asli Metrolist juga ditimpa logo Ryvon
+          fg = (src / "main/res/drawable/ryvon_fg.xml").read_text()
+          bg = (src / "main/res/drawable/ryvon_bg.xml").read_text()
+          for nama, isi in (("ic_launcher_foreground", fg), ("ic_launcher_monochrome", fg), ("app_icon_original_background", bg)):
+              for g in list(src.glob(f"*/res/drawable*/{nama}.*")):
+                  g.unlink()
+                  g.with_suffix(".xml").write_text(isi)
+                  print("ganti gambar:", g)
 
           # Intro 6 langkah: anggap sudah selesai
           n = 0
@@ -697,6 +706,145 @@ jobs:
                   print("intro:", p, k)
                   n += k
           assert n > 0, "onboardingManager.isComplete tidak ditemukan"
+          PY
+
+      - name: Tab Kamu di bar bawah
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          nav = Path("shared/src/commonMain/kotlin/com/metrolist/shared/ui/navigation")
+          ui = Path("androidApp/src/main/kotlin/com/metrolist/android/ui")
+          def ubah(f, lama, baru, jumlah=1):
+              s = f.read_text()
+              assert s.count(lama) == jumlah, (f.name, lama, s.count(lama))
+              f.write_text(s.replace(lama, baru))
+
+          ubah(nav / "Screen.kt", "    data object Library : Screen()\n",
+               "    data object Library : Screen()\n\n    @Serializable\n    data object Profile : Screen()\n")
+          ubah(nav / "NavigationState.kt", "subclass(Screen.Library::class, Screen.Library.serializer())\n",
+               "subclass(Screen.Library::class, Screen.Library.serializer())\n                    subclass(Screen.Profile::class, Screen.Profile.serializer())\n")
+
+          n = ui / "Navigation.kt"
+          ubah(n, "Screen.Library -> MetrolistIcons.Outlined.LibraryMusic\n",
+               "Screen.Library -> MetrolistIcons.Outlined.LibraryMusic\n            Screen.Profile -> MetrolistIcons.Outlined.Person\n")
+          ubah(n, "Screen.Library -> MetrolistIcons.Filled.LibraryMusic\n",
+               "Screen.Library -> MetrolistIcons.Filled.LibraryMusic\n            Screen.Profile -> MetrolistIcons.Filled.Person\n")
+          ubah(n, "val label = screen.labelRes?.let { stringResource(it) } ?: return@mapNotNull null",
+               'val label = if (screen == Screen.Profile) "Kamu" else screen.labelRes?.let { stringResource(it) } ?: return@mapNotNull null')
+          ubah(n, "if (Settings.shared.showBottomNavLibrary) add(Screen.Library)\n",
+               "if (Settings.shared.showBottomNavLibrary) add(Screen.Library)\n        add(Screen.Profile)\n", 2)
+
+          m = ui / "MetrolistApp.kt"
+          ubah(m, "setOf(Screen.Home, Screen.Search, Screen.Library, Screen.EasterEgg)",
+               "setOf(Screen.Home, Screen.Search, Screen.Library, Screen.Profile, Screen.EasterEgg)")
+          ubah(m, "Screen.Home, Screen.Search, Screen.Library, Screen.EasterEgg -> true",
+               "Screen.Home, Screen.Search, Screen.Library, Screen.Profile, Screen.EasterEgg -> true")
+          ubah(m, "        entry<Screen.Library>(metadata = navTabMetadata) {\n",
+               "        entry<Screen.Profile>(metadata = navTabMetadata) {\n"
+               "            com.metrolist.android.ui.screens.RyvonKamu(floatingActionsBottomInset.value) { navigator.navigate(it) }\n"
+               "        }\n\n        entry<Screen.Library>(metadata = navTabMetadata) {\n")
+          # Ikon kanan atas pindah ke tab Kamu
+          ubah(m, "Screen.History !in railScreens", "false")
+          ubah(m, "Settings.shared.listenTogetherEnabled && Screen.ListenTogether !in railScreens", "false")
+          s = m.read_text()
+          s, k = re.subn(r"if \(!hasDesktopCaption\) \{(\s+appAccountButton\()", r"if (false) {\1", s)
+          assert k == 1
+          m.write_text(s)
+
+          (ui / "screens/RyvonKamu.kt").write_text("""package com.metrolist.android.ui.screens
+
+          import android.content.Context
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.shape.CircleShape
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.Dp
+          import androidx.compose.ui.unit.dp
+          import com.metrolist.shared.settings.Settings
+          import com.metrolist.shared.ui.navigation.Screen
+
+          @Composable
+          fun RyvonKamu(bawah: Dp, buka: (Screen) -> Unit) {
+              val simpan = LocalContext.current.getSharedPreferences("ryvon_profil", Context.MODE_PRIVATE)
+              var nama by remember { mutableStateOf(simpan.getString("nama", null) ?: Settings.shared.accountName.ifBlank { "Pengguna Ryvon" }) }
+              var username by remember { mutableStateOf(simpan.getString("username", "") ?: "") }
+              var ubah by remember { mutableStateOf(false) }
+
+              Column(
+                  Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
+                      .padding(horizontal = 16.dp).padding(top = 24.dp, bottom = bawah + 180.dp),
+                  verticalArrangement = Arrangement.spacedBy(16.dp),
+              ) {
+                  Text("Kamu", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                  Surface(onClick = { ubah = true }, shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                      Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                          Box(Modifier.size(64.dp).background(Color(0xFFE8B02E), CircleShape), contentAlignment = Alignment.Center) {
+                              Text(nama.take(1).uppercase(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                          }
+                          Column(Modifier.padding(start = 16.dp).weight(1f)) {
+                              Text(nama, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                              Text(if (username.isBlank()) "Buat username" else "@" + username)
+                              if (Settings.shared.accountEmail.isNotBlank()) Text(Settings.shared.accountEmail)
+                          }
+                          Text("Ubah")
+                      }
+                  }
+                  Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                      Column {
+                          listOf(
+                              "Riwayat" to Screen.History, "Statistik" to Screen.Statistics,
+                              "Dengar Bersama" to Screen.ListenTogether, "Pengaturan" to Screen.Settings,
+                          ).forEach { (judul, tujuan) ->
+                              Row(Modifier.fillMaxWidth().clickable { buka(tujuan) }.padding(20.dp)) {
+                                  Text(judul, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                  Text(">")
+                              }
+                          }
+                      }
+                  }
+              }
+
+              if (ubah) {
+                  var namaBaru by remember { mutableStateOf(nama) }
+                  var userBaru by remember { mutableStateOf(username) }
+                  AlertDialog(
+                      onDismissRequest = { ubah = false },
+                      title = { Text("Ubah profil") },
+                      text = {
+                          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                              OutlinedTextField(namaBaru, { namaBaru = it.take(40) }, label = { Text("Nama") }, singleLine = true)
+                              OutlinedTextField(
+                                  userBaru,
+                                  { v -> userBaru = v.lowercase().filter { it.isLetterOrDigit() || it == '_' || it == '.' }.take(20) },
+                                  label = { Text("Username") }, singleLine = true,
+                              )
+                          }
+                      },
+                      confirmButton = {
+                          TextButton(onClick = {
+                              nama = namaBaru.ifBlank { nama }
+                              username = userBaru
+                              simpan.edit().putString("nama", nama).putString("username", username).apply()
+                              ubah = false
+                          }) { Text("Simpan") }
+                      },
+                      dismissButton = { TextButton(onClick = { ubah = false }) { Text("Batal") } },
+                  )
+              }
+          }
+          """)
           PY
 
       - name: Setup Java 25
