@@ -938,7 +938,7 @@ jobs:
           s = n.read_text()
           assert "surfaceContainer.copy(alpha = 0.66f)" in s
           n.write_text(s.replace("surfaceContainer.copy(alpha = 0.66f)", "surfaceContainer.copy(alpha = 0.55f)"))
-          impor(n, "androidx.compose.foundation.layout.fillMaxWidth")
+          impor(n, "androidx.compose.foundation.layout.fillMaxWidth", "androidx.compose.animation.togetherWith")
           
           # Loading refresh: lingkaran titik-titik
           (base / "components/RefreshIndicator.kt").write_text("""package com.metrolist.shared.ui.components
