@@ -1342,6 +1342,347 @@ jobs:
           impor(p, "androidx.compose.ui.graphics.graphicsLayer")
           PY
 
+      - name: Satukan mini player dan tab bar
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          base = Path("shared/src/commonMain/kotlin/com/metrolist/shared/ui/navigation")
+          app = Path("androidApp/src/main/kotlin/com/metrolist/android/ui")
+          def ubah(f, lama, baru, jumlah=1):
+              s = f.read_text()
+              assert s.count(lama) == jumlah, (f.name, lama, s.count(lama))
+              f.write_text(s.replace(lama, baru))
+          def impor(f, *nama):
+              s = f.read_text()
+              i = s.index("\nimport ") + 1
+              f.write_text(s[:i] + "".join(f"import {n}\n" for n in nama if f"import {n}\n" not in s) + s[i:])
+
+          n = base / "FloatingNavigationBar.kt"
+          ubah(n, "val ryvonGeser = androidx.compose.runtime.mutableFloatStateOf(0f)\n",
+               "val ryvonMini = androidx.compose.runtime.mutableStateOf<(@Composable (Modifier) -> Unit)?>(null)\n"
+               "val ryvonMiniTampil = androidx.compose.runtime.mutableStateOf(false)\n")
+          ubah(n, "    androidx.compose.runtime.SideEffect { ryvonGeser.floatValue = g }\n    if (!navigationVisible) return\n",
+               "    if (!navigationVisible) return\n"
+               "    val mini = ryvonMini.value\n"
+               "    androidx.compose.runtime.DisposableEffect(mini != null) {\n"
+               "        ryvonMiniTampil.value = mini != null\n"
+               "        onDispose { ryvonMiniTampil.value = false }\n"
+               "    }\n"
+               "    val atas = if (mini != null) 72.dp else 0.dp\n")
+          ubah(n, ".onSizeChanged { onBarHeightChanged(with(density) { it.height.toDp() }) }\n            .windowInsetsPadding",
+                  ".onSizeChanged { onBarHeightChanged(with(density) { it.height.toDp() } - atas) }\n            .windowInsetsPadding")
+          ubah(n, "            .height(64.dp),\n    ) {\n        BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {\n",
+                  "            .height(64.dp + atas),\n    ) {\n        BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp + atas), contentAlignment = Alignment.BottomStart) {\n")
+          ubah(n, "Alignment.CenterStart)", "Alignment.BottomStart)", 2)
+          ubah(n, "                    Icon(if (cari.key == selectedKey) cari.selectedIcon else cari.icon, contentDescription = cari.label)\n                }\n            }\n",
+                  "                    Icon(if (cari.key == selectedKey) cari.selectedIcon else cari.icon, contentDescription = cari.label)\n                }\n            }\n"
+                  "            // Mini player: ikut state yang sama dengan tab bar\n"
+                  "            mini?.invoke(\n"
+                  "                Modifier\n"
+                  "                    .align(Alignment.BottomStart)\n"
+                  "                    .offset(x = lerp(0.dp, 76.dp, g), y = lerp((-72).dp, 0.dp, g))\n"
+                  "                    .width(maxWidth - lerp(0.dp, 76.dp, g))\n"
+                  "                    .height(64.dp)\n"
+                  "                    .kaca(sumber),\n"
+                  "            )\n")
+
+          c = base / "AdaptiveNavigationScaffold.kt"
+          ubah(c, "                            override fun onPreScroll(\n",
+                  "                            // Sudah mentok di atas: selalu mode penuh\n"
+                  "                            override fun onPostScroll(\n"
+                  "                                consumed: androidx.compose.ui.geometry.Offset,\n"
+                  "                                available: androidx.compose.ui.geometry.Offset,\n"
+                  "                                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,\n"
+                  "                            ): androidx.compose.ui.geometry.Offset {\n"
+                  "                                if (available.y > 0f) {\n"
+                  "                                    ciut = false\n"
+                  "                                    jarak = 0f\n"
+                  "                                }\n"
+                  "                                return androidx.compose.ui.geometry.Offset.Zero\n"
+                  "                            }\n\n"
+                  "                            override fun onPreScroll(\n")
+
+          p = app / "MetrolistApp.kt"
+          tampil = "com.metrolist.shared.ui.navigation.ryvonMiniTampil.value"
+          ubah(p, "translationY = com.metrolist.shared.ui.navigation.ryvonGeser.floatValue * 78.dp.toPx() *\n                                            (1f - playerBottomSheetState.progress.coerceIn(0f, 1f))\n",
+                  f"alpha = if ({tampil} && playerBottomSheetState.progress <= 0.01f) 0f else 1f\n")
+          ubah(p, "val start = miniPlayerRailPadding().roundToPx() +\n                                                        (com.metrolist.shared.ui.navigation.ryvonGeser.floatValue * 72.dp.toPx()).toInt()",
+                  "val start = miniPlayerRailPadding().roundToPx()")
+          ubah(p, "if (playerBottomSheetState.isDismissed || !shouldShowMiniPlayer || immersiveContent.value) {",
+                  f"if (playerBottomSheetState.isDismissed || !shouldShowMiniPlayer || immersiveContent.value ||\n                                            ({tampil} && playerBottomSheetState.progress <= 0.01f)\n                                        ) {{")
+          awal = "                        BottomSheet(\n                            state = playerBottomSheetState,\n"
+          ubah(p, awal,
+               "                        val isiMini: @androidx.compose.runtime.Composable (Modifier) -> Unit = { m ->\n"
+               "                            com.metrolist.android.ui.screens.RyvonMini(playerConnection, m) { playerBottomSheetState.expandSoft() }\n"
+               "                        }\n"
+               "                        androidx.compose.runtime.SideEffect {\n"
+               "                            com.metrolist.shared.ui.navigation.ryvonMini.value =\n"
+               "                                if (shouldRenderMiniPlayer && !immersiveContent.value) isiMini else null\n"
+               "                        }\n\n" + awal)
+
+          (app / "screens/RyvonMini.kt").write_text("""package com.metrolist.android.ui.screens
+
+          import androidx.compose.foundation.basicMarquee
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.shape.CircleShape
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.text.style.TextOverflow
+          import androidx.compose.ui.unit.dp
+          import com.metrolist.android.playback.PlayerConnection
+          import com.metrolist.shared.settings.displayNames
+          import com.metrolist.shared.state.SongLikeState
+          import com.metrolist.shared.ui.components.images.AsyncImage
+          import com.metrolist.shared.ui.components.isLikedAsState
+          import com.metrolist.shared.ui.icons.MetrolistIcons
+
+          @Composable
+          fun RyvonMini(player: PlayerConnection, modifier: Modifier, buka: () -> Unit) {
+              val lagu by player.currentSong.collectAsState()
+              val main by player.isPlaying.collectAsState()
+              val bisaNext by player.canPressNext.collectAsState()
+              val s = lagu ?: return
+              val suka = SongLikeState.isLikedAsState(s.id)
+              CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                  Row(modifier.clickable(onClick = buka).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                      AsyncImage(url = s.thumbnail, modifier = Modifier.size(44.dp).clip(CircleShape))
+                      Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                          Text(s.title, Modifier.basicMarquee(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                          Text(s.artists.displayNames(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                      }
+                      IconButton(onClick = { SongLikeState.toggleLike(s) }, modifier = Modifier.size(36.dp)) {
+                          Icon(if (suka) MetrolistIcons.Filled.Favorite else MetrolistIcons.Outlined.FavoriteBorder, contentDescription = "Suka")
+                      }
+                      IconButton(onClick = { player.togglePlayPause() }, modifier = Modifier.size(36.dp)) {
+                          Icon(if (main) MetrolistIcons.Filled.Pause else MetrolistIcons.Filled.PlayArrow, contentDescription = "Putar atau jeda")
+                      }
+                      IconButton(onClick = { player.skipToNext() }, enabled = bisaNext, modifier = Modifier.size(36.dp)) {
+                          Icon(MetrolistIcons.Filled.SkipNext, contentDescription = "Berikutnya")
+                      }
+                  }
+              }
+          }
+          """)
+          PY
+
+      - name: Layar pemutar Ryvon (tahap 1)
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          app = Path("androidApp/src/main/kotlin/com/metrolist/android/ui")
+          p = app / "MetrolistApp.kt"
+          s = p.read_text()
+          lama = "                            PlayerScreen(\n                                isScreenVisible ="
+          assert s.count(lama) == 1
+          s = s.replace(lama,
+              "                            val ryvonKlasik = remember { androidx.compose.runtime.mutableStateOf(false) }\n"
+              "                            LaunchedEffect(playerBottomSheetState.isCollapsed) {\n"
+              "                                if (playerBottomSheetState.isCollapsed) ryvonKlasik.value = false\n"
+              "                            }\n"
+              "                            if (!ryvonKlasik.value && !isLandscape && !isAndroidTv) com.metrolist.android.ui.screens.RyvonPlayer(\n"
+              "                                playerConnection, { ryvonKlasik.value = true }, { playerBottomSheetState.collapseSoft() },\n"
+              "                            ) else PlayerScreen(\n                                isScreenVisible =")
+          p.write_text(s)
+
+          (app / "screens/RyvonPlayer.kt").write_text("""package com.metrolist.android.ui.screens
+
+          import android.content.Intent
+          import androidx.activity.compose.BackHandler
+          import androidx.compose.animation.animateColorAsState
+          import androidx.compose.animation.core.animateFloatAsState
+          import androidx.compose.animation.core.spring
+          import androidx.compose.animation.core.tween
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.basicMarquee
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.draw.drawWithContent
+          import androidx.compose.ui.graphics.BlendMode
+          import androidx.compose.ui.graphics.Brush
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.graphics.CompositingStrategy
+          import androidx.compose.ui.graphics.graphicsLayer
+          import androidx.compose.ui.graphics.lerp
+          import androidx.compose.ui.graphics.vector.ImageVector
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.text.style.TextOverflow
+          import androidx.compose.ui.unit.dp
+          import coil3.imageLoader
+          import coil3.request.ImageRequest
+          import coil3.request.SuccessResult
+          import coil3.request.allowHardware
+          import coil3.toBitmap
+          import com.metrolist.android.playback.PlayerConnection
+          import com.metrolist.shared.settings.displayNames
+          import com.metrolist.shared.state.SongLikeState
+          import com.metrolist.shared.ui.components.images.AsyncImage
+          import com.metrolist.shared.ui.components.isLikedAsState
+          import com.metrolist.shared.ui.icons.MetrolistIcons
+
+          private fun waktu(ms: Long): String {
+              val d = (ms / 1000).coerceAtLeast(0)
+              return "%d:%02d".format(d / 60, d % 60)
+          }
+
+          @Composable
+          private fun Tombol(ikon: ImageVector, nama: String, ukuran: Int = 28, aktif: Boolean = true, klik: () -> Unit) {
+              IconButton(onClick = klik, enabled = aktif, modifier = Modifier.size((ukuran + 20).dp)) {
+                  Icon(ikon, contentDescription = nama, modifier = Modifier.size(ukuran.dp))
+              }
+          }
+
+          @Composable
+          fun RyvonPlayer(player: PlayerConnection, klasik: () -> Unit, tutup: () -> Unit) {
+              val lagu by player.currentSong.collectAsState()
+              val s = lagu ?: return
+              val main by player.isPlaying.collectAsState()
+              val posisi by player.currentPosition.collectAsState()
+              val durasi by player.duration.collectAsState()
+              val volume by player.volume.collectAsState()
+              val acak by player.shuffleModeEnabled.collectAsState()
+              val ulang by player.repeatMode.collectAsState()
+              val antrean by player.queueSongs.collectAsState()
+              val indeks by player.currentMediaItemIndex.collectAsState()
+              val sumber by player.currentPlaybackResource.collectAsState()
+              val bisaNext by player.canPressNext.collectAsState()
+              val suka = SongLikeState.isLikedAsState(s.id)
+              val konteks = LocalContext.current
+              BackHandler(onBack = tutup)
+
+              var dasar by remember { mutableStateOf(Color(0xFF5A1010)) }
+              LaunchedEffect(s.thumbnail) {
+                  val hasil = konteks.imageLoader.execute(ImageRequest.Builder(konteks).data(s.thumbnail).allowHardware(false).build())
+                  if (hasil is SuccessResult) {
+                      val kecil = android.graphics.Bitmap.createScaledBitmap(hasil.image.toBitmap(), 1, 1, true)
+                      dasar = Color(kecil.getPixel(0, 0))
+                  }
+              }
+              val warna by animateColorAsState(dasar, tween(700), label = "warna")
+              val atas = lerp(warna, Color.Black, 0.45f)
+              val bawah = lerp(warna, Color.White, 0.72f)
+              val tinta = Color(0xFF141416)
+              val kaca = Color.White.copy(alpha = 0.28f)
+              val skala by animateFloatAsState(if (main) 1f else 0.93f, spring(dampingRatio = 0.6f, stiffness = 300f), label = "cover")
+              var geser by remember(s.id) { mutableStateOf<Float?>(null) }
+              val total = durasi.coerceAtLeast(0L)
+              val kini = geser?.let { (it * total).toLong() } ?: posisi.coerceIn(0L, total.coerceAtLeast(0L))
+
+              Column(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to atas, 0.3f to lerp(warna, Color.Black, 0.2f), 0.6f to bawah, 1f to bawah)).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
+                  CompositionLocalProvider(LocalContentColor provides Color.White) {
+                      Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                          Column(Modifier.weight(1f)) {
+                              Text("Lagu sekarang", style = MaterialTheme.typography.labelMedium)
+                              Text(s.album?.name ?: s.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                          }
+                          Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.18f), contentColor = Color.White) {
+                              Row {
+                                  Tombol(MetrolistIcons.Outlined.Sensors, "Perangkat", 22, klik = klasik)
+                                  Tombol(MetrolistIcons.Outlined.Share, "Bagikan", 22) {
+                                      val kirim = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                          .putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=" + s.id)
+                                      konteks.startActivity(Intent.createChooser(kirim, "Bagikan lagu"))
+                                  }
+                                  Tombol(MetrolistIcons.Filled.MoreHoriz, "Menu", 22, klik = klasik)
+                              }
+                          }
+                      }
+                  }
+                  Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                      AsyncImage(
+                          url = s.thumbnail,
+                          modifier = Modifier.aspectRatio(1f)
+                              .graphicsLayer {
+                                  scaleX = skala
+                                  scaleY = skala
+                                  compositingStrategy = CompositingStrategy.Offscreen
+                              }
+                              .drawWithContent {
+                                  drawContent()
+                                  drawRect(Brush.verticalGradient(0.7f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+                              },
+                      )
+                  }
+                  CompositionLocalProvider(LocalContentColor provides tinta) {
+                      Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                          Column(Modifier.weight(1f)) {
+                              Text(s.title, Modifier.basicMarquee(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                              Text(s.artists.displayNames(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                          }
+                          Surface(shape = RoundedCornerShape(50), color = kaca, contentColor = tinta) {
+                              Tombol(if (suka) MetrolistIcons.Filled.Favorite else MetrolistIcons.Outlined.FavoriteBorder, "Suka", 24) { SongLikeState.toggleLike(s) }
+                          }
+                      }
+                      val warnaSlider = SliderDefaults.colors(thumbColor = tinta, activeTrackColor = tinta, inactiveTrackColor = tinta.copy(alpha = 0.18f))
+                      Slider(
+                          value = if (total > 0) kini.toFloat() / total else 0f,
+                          onValueChange = { geser = it },
+                          onValueChangeFinished = {
+                              geser?.let { player.seekTo((it * total).toLong()) }
+                              geser = null
+                          },
+                          colors = warnaSlider,
+                      )
+                      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                          Text(waktu(kini), style = MaterialTheme.typography.labelMedium)
+                          val r = sumber
+                          if (r != null) {
+                              val jenis = r.codecs?.let { if (it.startsWith("mp4a")) "AAC" else it.uppercase() } ?: ""
+                              val kbps = r.bitrate?.let { (it / 1000).toString() + " kbps" } ?: ""
+                              Text(listOf(jenis, kbps).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.labelSmall)
+                          }
+                          Text("-" + waktu(total - kini), style = MaterialTheme.typography.labelMedium)
+                      }
+                      Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                          Tombol(MetrolistIcons.Outlined.Lyrics, "Lirik", 24, klik = klasik)
+                          Tombol(MetrolistIcons.Rounded.SkipPrevious, "Sebelumnya", 40) { player.skipToPrevious() }
+                          Tombol(if (main) MetrolistIcons.Filled.Pause else MetrolistIcons.Filled.PlayArrow, "Putar atau jeda", 48) { player.togglePlayPause() }
+                          Tombol(MetrolistIcons.Rounded.SkipNext, "Berikutnya", 40, bisaNext) { player.skipToNext() }
+                          Tombol(MetrolistIcons.Outlined.Tune, "Pengaturan suara", 24, klik = klasik)
+                      }
+                      Row(verticalAlignment = Alignment.CenterVertically) {
+                          Icon(MetrolistIcons.AutoMirrored.Filled.VolumeDown, contentDescription = null)
+                          Slider(value = volume.coerceIn(0f, 1f), onValueChange = { player.setVolume(it) }, colors = warnaSlider, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+                          Icon(MetrolistIcons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
+                      }
+                      val berikut = antrean.getOrNull(indeks + 1)
+                      Surface(shape = RoundedCornerShape(50), color = kaca, contentColor = tinta, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                          Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                              Surface(onClick = klasik, color = Color.Transparent, contentColor = tinta, modifier = Modifier.weight(1f)) {
+                                  Row(verticalAlignment = Alignment.CenterVertically) {
+                                      if (berikut != null) AsyncImage(url = berikut.thumbnail, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)))
+                                      Column(Modifier.padding(horizontal = 10.dp)) {
+                                          Text("Setelah ini", style = MaterialTheme.typography.labelSmall)
+                                          Text(berikut?.title ?: "Antrean", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                      }
+                                  }
+                              }
+                              Surface(shape = RoundedCornerShape(50), color = if (acak) tinta.copy(alpha = 0.14f) else Color.Transparent, contentColor = tinta) {
+                                  Tombol(MetrolistIcons.Outlined.Shuffle, "Acak", 22) { player.toggleShuffle() }
+                              }
+                              Surface(shape = RoundedCornerShape(50), color = if (ulang != 0) tinta.copy(alpha = 0.14f) else Color.Transparent, contentColor = tinta) {
+                                  Tombol(if (ulang == 1) MetrolistIcons.Outlined.RepeatOne else MetrolistIcons.Outlined.Repeat, "Ulangi", 22) { player.cycleRepeatMode() }
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+          """)
+          PY
+
       - name: Setup Java 25
         uses: actions/setup-java@v4
         with:
