@@ -190,11 +190,11 @@ jobs:
       - name: Versi Ryvon
         working-directory: source
         run: |
-          sed -i 's/^appVersion=.*/appVersion=0.1.4/' gradle.properties
+          sed -i 's/^appVersion=.*/appVersion=0.1.5/' gradle.properties
           sed -i 's/"UPDATER_ENABLED", "true"/"UPDATER_ENABLED", "false"/' androidApp/build.gradle.kts
-          grep -qx 'appVersion=0.1.4' gradle.properties
-          sed -i 's/versionCode = 157$/versionCode = 5/' androidApp/build.gradle.kts
-          grep -q 'versionCode = 5$' androidApp/build.gradle.kts
+          grep -qx 'appVersion=0.1.5' gradle.properties
+          sed -i 's/versionCode = 157$/versionCode = 6/' androidApp/build.gradle.kts
+          grep -q 'versionCode = 6$' androidApp/build.gradle.kts
           ! grep -q '"UPDATER_ENABLED", "true"' androidApp/build.gradle.kts
 
       - name: Ganti teks Metrolist
