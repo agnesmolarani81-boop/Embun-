@@ -190,11 +190,11 @@ jobs:
       - name: Versi Ryvon
         working-directory: source
         run: |
-          sed -i 's/^appVersion=.*/appVersion=0.1.4/' gradle.properties
+          sed -i 's/^appVersion=.*/appVersion=0.1.5/' gradle.properties
           sed -i 's/"UPDATER_ENABLED", "true"/"UPDATER_ENABLED", "false"/' androidApp/build.gradle.kts
-          grep -qx 'appVersion=0.1.4' gradle.properties
-          sed -i 's/versionCode = 157$/versionCode = 5/' androidApp/build.gradle.kts
-          grep -q 'versionCode = 5$' androidApp/build.gradle.kts
+          grep -qx 'appVersion=0.1.5' gradle.properties
+          sed -i 's/versionCode = 157$/versionCode = 6/' androidApp/build.gradle.kts
+          grep -q 'versionCode = 6$' androidApp/build.gradle.kts
           ! grep -q '"UPDATER_ENABLED", "true"' androidApp/build.gradle.kts
 
       - name: Ganti teks Metrolist
@@ -1045,6 +1045,301 @@ jobs:
           ubah("    return if (hours > 0) {\n        stringResource(Res.string.statistics_duration_hours_minutes, hours, minutes)",
                "    if (milliseconds in 1L..59_999L) return formatDuration(milliseconds)\n    return if (hours > 0) {\n        stringResource(Res.string.statistics_duration_hours_minutes, hours, minutes)")
           f.write_text(s)
+          PY
+
+      - name: Animasi pembuka baru dan menu kaca
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def ubah(f, lama, baru):
+              s = f.read_text()
+              assert s.count(lama) == 1, (f.name, lama, s.count(lama))
+              f.write_text(s.replace(lama, baru))
+          def impor(f, *nama):
+              s = f.read_text()
+              i = s.index("\nimport ") + 1
+              f.write_text(s[:i] + "".join(f"import {n}\n" for n in nama if f"import {n}\n" not in s) + s[i:])
+          a = Path("androidApp/src/main/kotlin/com/metrolist/android")
+          u = Path("shared/src/commonMain/kotlin/com/metrolist/shared/ui/navigation")
+          SPLASH = r'''val ryvonSplashLepas = mutableStateOf(false)
+
+          @Composable
+          fun RyvonSplash() {
+              var selesai by rememberSaveable { mutableStateOf(false) }
+              if (selesai) return
+              val ms = remember { Animatable(0f) }
+              LaunchedEffect(Unit) {
+                  // Mulai setelah layar pembuka Android hilang, supaya tidak kepotong.
+                  kotlinx.coroutines.withTimeoutOrNull(5000) {
+                      androidx.compose.runtime.snapshotFlow { ryvonSplashLepas.value }.first { it }
+                  }
+                  delay(150)
+                  ms.animateTo(1900f, tween(1900, easing = LinearEasing))
+                  delay(350)
+                  selesai = true
+              }
+              val pegas = CubicBezierEasing(0.3f, 1.5f, 0.5f, 1f)
+              fun maju(mulai: Float, lama: Float) = ((ms.value - mulai) / lama).coerceIn(0f, 1f)
+              Column(
+                  Modifier.zIndex(10f).fillMaxSize().background(Color.White).clickable {},
+                  verticalArrangement = Arrangement.Center,
+                  horizontalAlignment = Alignment.CenterHorizontally,
+              ) {
+                  Canvas(Modifier.size(132.dp, 119.dp)) {
+                      val u = size.width / 562f
+                      val batang = listOf(
+                          floatArrayOf(0f, 0f, 97f, 340f), floatArrayOf(119f, 0f, 248f, 220f), floatArrayOf(238f, 87f, 420f, 100f),
+                          floatArrayOf(357f, 0f, 248f, 220f), floatArrayOf(476f, 0f, 97f, 340f),
+                      )
+                      batang.forEach { b ->
+                          val p = pegas.transform(maju(b[3], 700f))
+                          if (p > 0f) {
+                              drawRoundRect(Color.Black, Offset(b[0] * u, b[1] * u), Size(86f * u, b[2] * u * p), CornerRadius(43f * u))
+                          }
+                      }
+                  }
+                  Row(Modifier.padding(top = 22.dp)) {
+                      "Ryvon".forEachIndexed { i, c ->
+                          Text(
+                              c.toString(), color = Color.Black, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold,
+                              modifier = Modifier.alpha(maju(850f + i * 80f, 450f)),
+                          )
+                      }
+                  }
+                  Text("music", color = Color(0xFF8A8A8A), fontSize = 15.sp, letterSpacing = 6.sp, modifier = Modifier.alpha(maju(1350f, 500f)))
+              }
+          }
+
+          '''
+          NAV = r'''val ryvonGeser = androidx.compose.runtime.mutableFloatStateOf(0f)
+          internal val ryvonSumberPos = androidx.compose.runtime.mutableStateOf(Offset.Zero)
+
+          private val ikonRyvon = listOf(
+              "M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1Z" to "",
+              "M11.5 17.5V4c1 3 4 3 5.5 5" to "M8.5 14.5a3 3 0 1 0 0 6a3 3 0 1 0 0-6Z",
+              "" to "M12 3.7a3.8 3.8 0 1 0 0 7.6a3.8 3.8 0 1 0 0-7.6ZM5 20c0-4 3-6 7-6s7 2 7 6Z",
+          )
+
+          private fun gambar(i: Int, aktif: Boolean): ImageVector {
+              val (garis, badan) = ikonRyvon[i]
+              val b = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+              fun tambah(d: String, penuh: Boolean) {
+                  if (d.isEmpty()) return
+                  b.addPath(
+                      pathData = PathParser().parsePathString(d).toNodes(),
+                      fill = if (penuh) SolidColor(Color.Black) else null,
+                      stroke = SolidColor(Color.Black), strokeLineWidth = 2f,
+                      strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+                  )
+              }
+              // Pustaka hanya mengisi kepala not, tangkainya tetap garis.
+              tambah(garis, aktif && i == 0)
+              tambah(badan, aktif)
+              return b.build()
+          }
+
+          @Composable
+          private fun Modifier.kaca(sumber: GraphicsLayer): Modifier {
+              val buram = rememberGraphicsLayer()
+              var pos by remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
+              val dasar = MaterialTheme.colorScheme.surface
+              return this
+                  .shadow(10.dp, CircleShape, clip = false, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
+                  .clip(CircleShape)
+                  .onGloballyPositioned { pos = it.positionInRoot() }
+                  .drawBehind {
+                      val r = 16.dp.toPx()
+                      buram.renderEffect = BlurEffect(r, r, TileMode.Clamp)
+                      buram.record {
+                          drawRect(dasar)
+                          translate(ryvonSumberPos.value.x - pos.x, ryvonSumberPos.value.y - pos.y) { drawLayer(sumber) }
+                      }
+                      drawLayer(buram)
+                      drawRect(dasar.copy(alpha = 0.45f))
+                  }
+                  .border(1.dp, Color.White.copy(alpha = 0.8f), CircleShape)
+          }
+
+          @Composable
+          internal fun <T> FloatingNavigation(
+              items: List<AdaptiveNavigationItem<T>>,
+              selectedKey: T?,
+              onSelect: (T) -> Unit,
+              navigationVisible: Boolean,
+              separateKey: T?,
+              itemModifier: @Composable (T) -> Modifier,
+              onBarHeightChanged: (Dp) -> Unit,
+              modifier: Modifier = Modifier,
+              ciut: Boolean = false,
+              bukaLagi: () -> Unit = {},
+              sumber: GraphicsLayer,
+          ) {
+              val density = LocalDensity.current
+              val g by animateFloatAsState(if (ciut && navigationVisible) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 380f), label = "geser")
+              androidx.compose.runtime.SideEffect { ryvonGeser.floatValue = g }
+              if (!navigationVisible) return
+              val pil = items.filter { it.key != separateKey }
+              val cari = items.firstOrNull { it.key == separateKey }
+              val pilih = pil.indexOfFirst { it.key == selectedKey }
+              val posisi by animateFloatAsState(pilih.coerceAtLeast(0).toFloat(), spring(dampingRatio = 0.7f, stiffness = 350f), label = "oval")
+              val lensa = remember { Animatable(0f) }
+              androidx.compose.runtime.LaunchedEffect(pilih) {
+                  lensa.animateTo(1f, tween(200))
+                  lensa.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 300f))
+              }
+              Box(
+                  modifier
+                      .fillMaxWidth()
+                      .onSizeChanged { onBarHeightChanged(with(density) { it.height.toDp() }) }
+                      .windowInsetsPadding(ShortNavigationBarDefaults.windowInsets)
+                      .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
+                      .height(64.dp),
+              ) {
+                  BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {
+                      val item = minOf(80.dp, (maxWidth - 84.dp) / pil.size.coerceAtLeast(1))
+                      val penuh = item * pil.size + 8.dp
+                      val awal = ((maxWidth - penuh - 76.dp) / 2).coerceAtLeast(0.dp)
+                      Box(Modifier.align(Alignment.CenterStart).offset(x = lerp(awal, 0.dp, g))) {
+                          Box(Modifier.width(lerp(penuh, 64.dp, g)).height(64.dp).kaca(sumber))
+                          if (pilih >= 0) {
+                              Box(
+                                  Modifier
+                                      .offset(x = lerp(4.dp + item * posisi, 4.dp, g), y = 4.dp)
+                                      .size(lerp(item, 56.dp, g), 56.dp)
+                                      .graphicsLayer {
+                                          scaleX = 1f + 0.28f * lensa.value
+                                          scaleY = 1f + 0.28f * lensa.value
+                                      }
+                                      .background(Color.Black.copy(alpha = 0.09f - 0.05f * lensa.value.coerceIn(0f, 1f)), CircleShape),
+                              )
+                          }
+                          pil.forEachIndexed { i, it ->
+                              val aktif = i == pilih
+                              if (aktif || g < 0.6f) {
+                                  Jeli(
+                                      aktif = aktif,
+                                      gambar = if (i < ikonRyvon.size) gambar(i, aktif) else if (aktif) it.selectedIcon else it.icon,
+                                      label = it.label,
+                                      teks = 1f - g,
+                                      onClick = { if (g > 0.5f) bukaLagi() else onSelect(it.key) },
+                                      modifier = itemModifier(it.key)
+                                          .offset(x = lerp(4.dp + item * i, 4.dp, if (aktif) g else 0f), y = 4.dp)
+                                          .size(if (aktif) lerp(item, 56.dp, g) else item, 56.dp)
+                                          .graphicsLayer { alpha = if (aktif) 1f else (1f - g * 2f).coerceIn(0f, 1f) },
+                                  )
+                              }
+                          }
+                      }
+                      if (cari != null && g < 0.9f) {
+                          Box(
+                              Modifier
+                                  .align(Alignment.CenterStart)
+                                  .offset(x = awal + penuh + 12.dp)
+                                  .size(64.dp)
+                                  .graphicsLayer {
+                                      alpha = (1f - g).coerceIn(0f, 1f)
+                                      scaleX = 1f - 0.5f * g
+                                      scaleY = 1f - 0.5f * g
+                                  }
+                                  .then(itemModifier(cari.key))
+                                  .kaca(sumber)
+                                  .clickable { onSelect(cari.key) },
+                              contentAlignment = Alignment.Center,
+                          ) {
+                              Icon(if (cari.key == selectedKey) cari.selectedIcon else cari.icon, contentDescription = cari.label)
+                          }
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          private fun Jeli(
+              aktif: Boolean,
+              gambar: ImageVector,
+              label: String,
+              teks: Float,
+              onClick: () -> Unit,
+              modifier: Modifier,
+          ) {
+              val jatuh = remember { Animatable(0f) }
+              androidx.compose.runtime.LaunchedEffect(aktif) {
+                  if (aktif) {
+                      jatuh.animateTo(1f, tween(180))
+                      jatuh.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 420f))
+                  } else {
+                      jatuh.snapTo(0f)
+                  }
+              }
+              Column(
+                  modifier
+                      .clip(CircleShape)
+                      .selectable(selected = aktif, onClick = onClick, role = Role.Tab, interactionSource = remember { MutableInteractionSource() }, indication = null)
+                      .graphicsLayer {
+                          translationY = -7.dp.toPx() * jatuh.value
+                          scaleX = 1f + 0.2f * jatuh.value
+                          scaleY = 1f + 0.2f * jatuh.value
+                      },
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.Center,
+              ) {
+                  Icon(imageVector = gambar, contentDescription = label)
+                  if (teks > 0.5f) {
+                      Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                  }
+              }
+          }
+          '''
+          # Animasi pembuka
+          r = a / "ui/screens/Ryvon.kt"
+          s = r.read_text()
+          i = s.index("@Composable\nfun RyvonSplash()")
+          j = s.index("@Composable\nprivate fun Api(")
+          r.write_text(s[:i] + SPLASH + s[j:])
+          impor(r, "androidx.compose.ui.draw.alpha", "kotlinx.coroutines.flow.first")
+          m = a / "MainActivity.kt"
+          ubah(m, "if (!keep && !splashReleased) {\n", "if (!keep) com.metrolist.android.ui.screens.ryvonSplashLepas.value = true\n                if (!keep && !splashReleased) {\n")
+
+          # Menu kaca
+          n = u / "FloatingNavigationBar.kt"
+          s = n.read_text()
+          i = s.index("@Composable\ninternal fun <T> FloatingNavigation(")
+          n.write_text(s[:i] + NAV)
+          impor(n, *["androidx.compose." + x for x in (
+              "animation.core.Animatable", "animation.core.tween", "animation.core.spring", "animation.core.animateFloatAsState",
+              "foundation.background", "foundation.border", "foundation.clickable", "foundation.layout.BoxWithConstraints",
+              "foundation.layout.offset", "foundation.layout.width", "foundation.layout.fillMaxWidth",
+              "ui.draw.drawBehind", "ui.draw.shadow", "ui.geometry.Offset", "ui.graphics.BlurEffect", "ui.graphics.SolidColor",
+              "ui.graphics.StrokeCap", "ui.graphics.StrokeJoin", "ui.graphics.TileMode", "ui.graphics.drawscope.translate",
+              "ui.graphics.layer.GraphicsLayer", "ui.graphics.layer.drawLayer", "ui.graphics.rememberGraphicsLayer",
+              "ui.graphics.vector.ImageVector", "ui.graphics.vector.PathParser", "ui.layout.onGloballyPositioned",
+              "ui.layout.positionInRoot", "ui.unit.lerp", "ui.text.font.FontWeight", "runtime.getValue", "runtime.setValue")])
+          c = u / "AdaptiveNavigationScaffold.kt"
+          ubah(c, ".nestedScroll(pantauGulir)) {\n", """.nestedScroll(pantauGulir)
+                                  .onGloballyPositioned { ryvonSumberPos.value = it.positionInRoot() }
+                                  .drawWithContent {
+                                      sumber.record { this@drawWithContent.drawContent() }
+                                      drawLayer(sumber)
+                                  }) {
+          """)
+          ubah(c, "var ciut by remember(selectedKey)", "val sumber = androidx.compose.ui.graphics.rememberGraphicsLayer()\n                    var ciut by remember(selectedKey)")
+          ubah(c, "ciut = ciut,\n", "ciut = ciut,\n                                sumber = sumber,\n")
+          impor(c, "androidx.compose.ui.draw.drawWithContent", "androidx.compose.ui.graphics.layer.drawLayer",
+                "androidx.compose.ui.layout.onGloballyPositioned", "androidx.compose.ui.layout.positionInRoot")
+
+          # Mini player sebaris dengan ikon tab saat digulir
+          p = a / "ui/MetrolistApp.kt"
+          ubah(p, "val start = miniPlayerRailPadding().roundToPx()", "val start = miniPlayerRailPadding().roundToPx() +\n                                                        (com.metrolist.shared.ui.navigation.ryvonGeser.floatValue * 72.dp.toPx()).toInt()")
+          ubah(p, "                                    .fillMaxSize()\n                                    .drawWithContent {\n",
+                  """                                    .fillMaxSize()
+                                              .graphicsLayer {
+                                                  translationY = com.metrolist.shared.ui.navigation.ryvonGeser.floatValue * 78.dp.toPx() *
+                                                      (1f - playerBottomSheetState.progress.coerceIn(0f, 1f))
+                                              }
+                                              .drawWithContent {
+          """)
+          impor(p, "androidx.compose.ui.graphics.graphicsLayer")
           PY
 
       - name: Setup Java 25
