@@ -2444,6 +2444,260 @@ jobs:
           ubah(n, "    Column(\n        modifier\n            .clip(CircleShape)\n            .selectable(", "    Column(\n        modifier\n            .air()\n            .clip(CircleShape)\n            .selectable(")
           PY
 
+      - name: Mini player tunggal, poster gradasi, ikon, font Inter, loading
+        working-directory: source
+        run: |
+          curl -fsSL -o /tmp/inter.zip https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+          mkdir -p androidApp/src/main/res/font
+          for b in Regular:regular Medium:medium SemiBold:semibold Bold:bold ExtraBold:extrabold; do
+            unzip -p /tmp/inter.zip "extras/ttf/Inter-${b%:*}.ttf" > "androidApp/src/main/res/font/inter_${b#*:}.ttf"
+            test -s "androidApp/src/main/res/font/inter_${b#*:}.ttf"
+          done
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          a = Path("androidApp/src/main/kotlin/com/metrolist/android")
+          sh = Path("shared/src/commonMain/kotlin/com/metrolist/shared/ui")
+          def ubah(f, lama, baru, n=1):
+              s = f.read_text()
+              assert s.count(lama) == n, (f.name, lama, s.count(lama))
+              f.write_text(s.replace(lama, baru))
+          def impor(f, *nama):
+              s = f.read_text()
+              i = s.index("\nimport ") + 1
+              f.write_text(s[:i] + "".join(f"import {x}\n" for x in nama if f"import {x}\n" not in s) + s[i:])
+
+          # 1. Mini player bawaan tidak ikut muncul saat pemutar dibuka atau ditutup
+          ubah(a / "ui/MetrolistApp.kt",
+               "                                if (shouldRenderMiniPlayer) {\n                                    MiniPlayer(\n",
+               "                                if (shouldRenderMiniPlayer && !com.metrolist.shared.ui.navigation.ryvonMiniTampil.value) {\n                                    MiniPlayer(\n")
+
+          # 4. Font Inter di seluruh aplikasi
+          t = sh / "theme/Typography.kt"
+          ubah(t, "val font = localeAwareSystemFontFamily(localeList[0].toLanguageTag())",
+                  "val font = ryvonFont ?: localeAwareSystemFontFamily(localeList[0].toLanguageTag())")
+          ubah(t, "@Composable\nfun currentAppLocaleList()", "var ryvonFont: FontFamily? = null\n\n@Composable\nfun currentAppLocaleList()")
+          m = a / "MainActivity.kt"
+          s = m.read_text()
+          i = s.index("override fun onCreate(savedInstanceState: Bundle?) {\n")
+          i = s.index("\n", i) + 1
+          m.write_text(s[:i] +
+              "        com.metrolist.shared.ui.theme.ryvonFont = androidx.compose.ui.text.font.FontFamily(\n" +
+              "".join(f"            androidx.compose.ui.text.font.Font(com.metrolist.android.R.font.inter_{n}, androidx.compose.ui.text.font.FontWeight.{w}),\n"
+                      for n, w in [("regular", "Normal"), ("medium", "Medium"), ("semibold", "SemiBold"), ("bold", "Bold"), ("extrabold", "ExtraBold")]) +
+              "        )\n" + s[i:])
+
+          # 6. Loading gaya iPhone
+          (sh / "components/RyvonSpinner.kt").write_text("""package com.metrolist.shared.ui.components
+
+          import androidx.compose.animation.core.LinearEasing
+          import androidx.compose.animation.core.animateFloat
+          import androidx.compose.animation.core.infiniteRepeatable
+          import androidx.compose.animation.core.rememberInfiniteTransition
+          import androidx.compose.animation.core.tween
+          import androidx.compose.foundation.Canvas
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.size
+          import androidx.compose.material3.LocalContentColor
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.Text
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.getValue
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.geometry.Offset
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.graphics.StrokeCap
+          import androidx.compose.ui.graphics.drawscope.rotate
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+
+          @Composable
+          fun RyvonSpinner(
+              modifier: Modifier = Modifier,
+              color: Color = Color.Unspecified,
+              contentDescription: Any? = null,
+              label: Any? = null,
+              liveRegion: Any? = null,
+          ) {
+              val warna = if (color == Color.Unspecified) LocalContentColor.current else color
+              val putar by rememberInfiniteTransition(label = "muat").animateFloat(
+                  0f, 8f, infiniteRepeatable(tween(800, easing = LinearEasing)), label = "putar",
+              )
+              Canvas(modifier.size(34.dp)) {
+                  val r = size.minDimension / 2
+                  repeat(8) { i ->
+                      val urutan = (i - putar.toInt() + 8) % 8
+                      rotate(i * 45f) {
+                          drawLine(
+                              warna.copy(alpha = 0.18f + 0.11f * urutan),
+                              Offset(center.x, center.y - r * 0.45f), Offset(center.x, center.y - r * 0.88f),
+                              strokeWidth = r * 0.17f, cap = StrokeCap.Round,
+                          )
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          fun RyvonSpinnerBesar() {
+              Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                  RyvonSpinner(color = MaterialTheme.colorScheme.onSurface)
+                  Text("LOADING", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, letterSpacing = 1.sp)
+              }
+          }
+          """)
+          pola = re.compile(r"(?<![\w.])(ContainedLoadingIndicator|LoadingIndicator|CircularProgressIndicator|CircularWavyProgressIndicator)\(")
+          jumlah = 0
+          for akar in ("androidApp/src/main", "shared/src/commonMain", "shared/src/androidMain"):
+              for f in Path(akar).rglob("*.kt"):
+                  s = f.read_text()
+                  hasil, akhir, pakai = [], 0, set()
+                  for k in pola.finditer(s):
+                      if s[:k.start()].endswith("fun "):
+                          continue
+                      d, i = 1, k.end()
+                      while d:
+                          d += (s[i] == "(") - (s[i] == ")")
+                          i += 1
+                      isi = s[k.end():i - 1]
+                      if re.search(r"\bprogress\s*=", isi):
+                          continue
+                      nama = "RyvonSpinnerBesar" if k.group(1) == "ContainedLoadingIndicator" and not isi.strip() else "RyvonSpinner"
+                      hasil.append(s[akhir:k.start()] + nama + "(")
+                      akhir = k.end()
+                      pakai.add(nama)
+                  if pakai:
+                      f.write_text("".join(hasil) + s[akhir:])
+                      impor(f, *[f"com.metrolist.shared.ui.components.{n}" for n in sorted(pakai)])
+                      jumlah += 1
+          assert jumlah > 0
+          print("loading diganti di", jumlah, "file")
+          r = sh / "components/RefreshIndicator.kt"
+          s = r.read_text()
+          i = s.index("            drawCircle(") if "            drawCircle(" in s else s.index("drawCircle(")
+          d, j = 1, s.index("(", i) + 1
+          while d:
+              d += (s[j] == "(") - (s[j] == ")")
+              j += 1
+          r.write_text(s[:i] + """drawLine(
+                          warna.copy(alpha = if (isRefreshing) 0.18f + 0.11f * urutan else 0.6f),
+                          Offset(center.x + cos(sudut) * r * 0.45f, center.y + sin(sudut) * r * 0.45f),
+                          Offset(center.x + cos(sudut) * r * 0.9f, center.y + sin(sudut) * r * 0.9f),
+                          strokeWidth = r * 0.17f, cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                      )""" + s[j:])
+
+          # 2. Ikon pemutar seperti referensi
+          (a / "ui/screens/IkonRyvon.kt").write_text("""package com.metrolist.android.ui.screens
+
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.graphics.SolidColor
+          import androidx.compose.ui.graphics.StrokeCap
+          import androidx.compose.ui.graphics.StrokeJoin
+          import androidx.compose.ui.graphics.vector.ImageVector
+          import androidx.compose.ui.graphics.vector.addPathNodes
+          import androidx.compose.ui.unit.dp
+
+          private fun ikon(d: String, isi: Boolean = false): ImageVector =
+              ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+                  .addPath(
+                      pathData = addPathNodes(d),
+                      fill = if (isi) SolidColor(Color.Black) else null,
+                      stroke = SolidColor(Color.Black),
+                      strokeLineWidth = if (isi) 1.4f else 2f,
+                      strokeLineCap = StrokeCap.Round,
+                      strokeLineJoin = StrokeJoin.Round,
+                  ).build()
+
+          object IkonRyvon {
+              val Siar = ikon("M9.2 9.2a4 4 0 0 0 0 5.6M14.8 9.2a4 4 0 0 1 0 5.6M6.3 6.3a8 8 0 0 0 0 11.4M17.7 6.3a8 8 0 0 1 0 11.4M11.6 12h0.8")
+              val Bagikan = ikon("M12 3v12M8 6.5L12 3l4 3.5M8 10H6v10h12V10h-2")
+              val Mundur = ikon("M11 7v10L3.5 12zM20.5 7v10L13 12z", true)
+              val Maju = ikon("M3.5 7L11 12l-7.5 5zM13 7l7.500 5-7.500 5z", true)
+              val Atur = ikon("M3 6h11M19 6h2M15 6a1.500 1.500 0 1 0 3 0a1.500 1.500 0 1 0-3 0M3 12h3M11 12h10M7 12a1.500 1.500 0 1 0 3 0a1.500 1.500 0 1 0-3 0M3 18h11M19 18h2M15 18a1.500 1.500 0 1 0 3 0a1.500 1.500 0 1 0-3 0")
+              val SuaraKecil = ikon("M4 9h3l5-4v14l-5-4H4zM16 9.500a4 4 0 0 1 0 5")
+              val SuaraBesar = ikon("M3 9h3l5-4v14l-5-4H3zM14.500 9a4.500 4.500 0 0 1 0 6M17.500 6.500a8.500 8.500 0 0 1 0 11")
+              val Acak = ikon("M3 7h3c5 0 6 10 11 10h3M3 17h3c5 0 6-10 11-10h3M18 4l3 3-3 3M18 14l3 3-3 3")
+              val Ulangi = ikon("M4 12v-2a3 3 0 0 1 3-3h12M16 4l3 3-3 3M20 12v2a3 3 0 0 1-3 3H5M8 14l-3 3 3 3")
+          }
+          """)
+          p = a / "ui/screens/RyvonPlayer.kt"
+          s = p.read_text()
+          for lama, baru in [("Outlined.Sensors", "Siar"), ("Outlined.Share", "Bagikan"), ("Rounded.SkipPrevious", "Mundur"), ("Rounded.SkipNext", "Maju"),
+                             ("Outlined.Tune", "Atur"), ("AutoMirrored.Filled.VolumeDown", "SuaraKecil"), ("AutoMirrored.Filled.VolumeUp", "SuaraBesar"),
+                             ("Outlined.Shuffle", "Acak"), ("Outlined.Repeat", "Ulangi")]:
+              s, k = re.subn(r"MetrolistIcons\." + re.escape(lama) + r"\b", "IkonRyvon." + baru, s)
+              assert k > 0, lama
+          p.write_text(s)
+
+          # 3, 5, 7. Poster dan video melebur ke latar, pindah Audio/Video lebih halus
+          s = p.read_text()
+          i = s.index("Box(\n                                    Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true)") if False else -1
+          k = re.search(r"\n( +)Box\(\n +Modifier\.aspectRatio\(1f, matchHeightConstraintsFirst = true\)", s)
+          assert k
+          awal = k.start() + 1
+          lekuk = k.group(1)
+          tutup = s.index("\n" + lekuk + "}\n", s.index("\n" + lekuk + ") {\n", awal)) + len(lekuk) + 3
+          s = s[:awal] + s[tutup:]
+          k = re.search(r"( +)\}\.graphicsLayer \{ alpha = \(progres\(\) \* 2f\)\.coerceIn\(0f, 1f\) \}\.background\(\n +(Brush\.verticalGradient\([^\n]*\)),\n +\)\)\n", s)
+          assert k
+          lekuk = k.group(1)
+          s = (s[:k.start()] + lekuk + "}.graphicsLayer { alpha = (progres() * 2f).coerceIn(0f, 1f) }) {\n"
+               + lekuk + "    val kuas = Brush.verticalGradient(0f to lerp(warna, Color.Black, 0.45f), 0.3f to lerp(warna, Color.Black, 0.15f), 0.56f to lerp(warna, Color.White, 0.72f), 1f to lerp(warna, Color.White, 0.72f))\n"
+               + lekuk + "    Box(Modifier.fillMaxSize().background(kuas))\n"
+               + lekuk + "    PosterRyvon(s.thumbnail, video, platform)\n"
+               + lekuk + "}\n" + s[k.end():])
+
+          s = s.replace("    val suka = SongLikeState.isLikedAsState(s.id)\n",
+                        "    val suka = SongLikeState.isLikedAsState(s.id)\n"
+                        "    val memuatVideo by player.isVideoModeResolving.collectAsState()\n"
+                        "    var mau by remember(video) { mutableStateOf(video) }\n"
+                        "    LaunchedEffect(memuatVideo) { if (!memuatVideo) mau = video }\n", 1)
+          assert "memuatVideo by" in s
+          lama = "if (video == v) Color.White.copy(alpha = 0.85f) else Color.Transparent"
+          assert lama in s
+          s = s.replace(lama, "animateColorAsState(if (mau == v) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0f), tween(280), label = \"pil\").value")
+          lama = "player.setVideoMode(v)\n"
+          assert lama in s
+          s = s.replace(lama, "mau = v\n" + " " * 0 + "                                                  player.setVideoMode(v)\n")
+          k = re.search(r"\n( +)if \(panel == Panel\.LIRIK\) \{\n", s)
+          assert k
+          s = s[:k.start() + 1] + k.group(1) + "if (memuatVideo) RyvonSpinner(color = Color.White)\n" + s[k.start() + 1:]
+          s = s.replace("private enum class Panel", """@Composable
+          private fun BoxScope.PosterRyvon(gambar: String?, video: Boolean, platform: com.metrolist.shared.ui.player.PlayerPlatform) {
+              val tampak by animateFloatAsState(if (video) 0f else 1f, tween(500, delayMillis = if (video) 250 else 0), label = "poster")
+              fun Modifier.lebur(vararg titik: Pair<Float, Color>) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                  .drawWithContent {
+                      drawContent()
+                      drawRect(Brush.verticalGradient(*titik), blendMode = BlendMode.DstIn)
+                  }
+              Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(0.56f)) {
+                  if (video) {
+                      Box(Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(16f / 9f)
+                          .lebur(0f to Color.Transparent, 0.24f to Color.Black, 0.76f to Color.Black, 1f to Color.Transparent)) {
+                          platform.MusicVideoSurface(
+                              modifier = Modifier.fillMaxSize(), cornerRadius = 0.dp, fillContainer = true,
+                              showControls = true, onFullscreenClick = null, showPlaceholder = false,
+                          )
+                      }
+                  }
+                  if (tampak > 0.01f) {
+                      AsyncImage(
+                          url = gambar,
+                          modifier = Modifier.fillMaxSize().graphicsLayer { alpha = tampak }
+                              .lebur(0f to Color.Black, 0.66f to Color.Black, 1f to Color.Transparent),
+                      )
+                  }
+                  Box(Modifier.fillMaxWidth().fillMaxHeight(0.3f).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))))
+              }
+          }
+
+          private enum class Panel""".replace("\n          ", "\n"), 1)
+          p.write_text(s)
+          impor(p, "com.metrolist.shared.ui.components.RyvonSpinner", "androidx.compose.ui.graphics.graphicsLayer")
+          PY
+
       - name: Setup Java 25
         uses: actions/setup-java@v4
         with:
