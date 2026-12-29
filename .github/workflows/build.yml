@@ -1797,11 +1797,8 @@ jobs:
                                 translate(kiri, atasT) {
                                     drawLayer(tetes)
                                     drawRoundRect(
-                                        Brush.linearGradient(
-                                            listOf(Color.White, Color(0x44000000), Color(0xCC3AA8FF), Color(0xCCFF5AB4), Color(0xCCFFB43C)),
-                                            start = Offset.Zero, end = Offset(gw, gh),
-                                        ),
-                                        size = Size(gw, gh), cornerRadius = CornerRadius(gh / 2), style = Stroke(2.dp.toPx()),
+                                        Color.Black.copy(alpha = 0.08f),
+                                        size = Size(gw, gh), cornerRadius = CornerRadius(gh / 2), style = Stroke(1.dp.toPx()),
                                     )
                                 }
                             }
@@ -1881,6 +1878,46 @@ jobs:
           ubah(app / "MetrolistApp.kt", "                        androidx.compose.runtime.SideEffect {\n                            com.metrolist.shared.ui.navigation.ryvonMini.value =\n",
                "                        androidx.compose.runtime.SideEffect { com.metrolist.android.ui.screens.pasangLensa() }\n"
                "                        androidx.compose.runtime.SideEffect {\n                            com.metrolist.shared.ui.navigation.ryvonMini.value =\n")
+          PY
+
+      - name: Komponen kaca cair dan tab bar V2
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          n = Path("shared/src/commonMain/kotlin/com/metrolist/shared/ui/navigation/FloatingNavigationBar.kt")
+          l = Path("androidApp/src/main/kotlin/com/metrolist/android/ui/screens/RyvonLensa.kt")
+          def ubah(f, lama, baru):
+              t = f.read_text()
+              assert t.count(lama) == 1, (f.name, lama, t.count(lama))
+              f.write_text(t.replace(lama, baru))
+
+          # Komponen pakai ulang: Modifier.kaca(sumber, sudut) untuk bentuk apa pun
+          ubah(n, "(Float, Float, Float, Float, Float, Float) -> androidx", "(Float, Float, Float, Float, Float, Float, Float) -> androidx")
+          ubah(n, "private fun Modifier.kaca(sumber: GraphicsLayer): Modifier {", "fun Modifier.kaca(sumber: GraphicsLayer, sudut: Dp = 1000.dp): Modifier {\n    val bentuk = androidx.compose.foundation.shape.RoundedCornerShape(sudut)")
+          ubah(n, ".shadow(10.dp, CircleShape, clip = false,", ".shadow(10.dp, bentuk, clip = false,")
+          ubah(n, "        .clip(CircleShape)\n        .onGloballyPositioned { pos", "        .clip(bentuk)\n        .onGloballyPositioned { pos")
+          ubah(n, ".border(1.dp, Color.White.copy(alpha = 0.8f), CircleShape)\n}", ".border(1.dp, Color.White.copy(alpha = 0.8f), bentuk)\n}")
+          ubah(n, "20.dp.toPx(), 24.dp.toPx(), 1f, r)", "20.dp.toPx(), 24.dp.toPx(), 1f, r, sudut.toPx())")
+          ubah(l, "uniform float zoom;\n", "uniform float zoom;\nuniform float sudut;\n")
+          ubah(l, "float r = min(ukuran.x, ukuran.y) * 0.5;", "float r = min(sudut, min(ukuran.x, ukuran.y) * 0.5);")
+          ubah(l, "return { w, h, tepi, tarik, zoom, buram ->", "return { w, h, tepi, tarik, zoom, buram, sudut ->")
+          ubah(l, 'shader.setFloatUniform("zoom", zoom)\n', 'shader.setFloatUniform("zoom", zoom)\n        shader.setFloatUniform("sudut", sudut)\n')
+
+          # Gelembung V2: diam = pil tipis, bergerak = lensa bening yang keluar dari bar
+          ubah(n, "maxOf(0.35f, tekan,", "maxOf(tekan,")
+          ubah(n, "56.dp.toPx() * (1f + 0.32f * k - melar * 0.3f)", "56.dp.toPx() * (1f + 0.46f * k - melar * 0.3f)")
+          ubah(n, "1.05f + 0.13f * k, 0f)", "1.05f + 0.22f * k, 0f, gh / 2)")
+          ubah(n, "translate(-kiri, -atasT) {\n", "drawRect(dasarTetes)\n                translate(-kiri, -atasT) {\n")
+          ubah(n, "dasarTetes.copy(alpha = 0.55f)", "dasarTetes.copy(alpha = 0.35f)")
+          ubah(n, "Color.Black.copy(alpha = 0.08f),\n", "Brush.linearGradient(listOf(Color.White, Color.Black.copy(alpha = 0.16f), Color.White), start = Offset.Zero, end = Offset(gw, gh)),\n")
+          ubah(n, "style = Stroke(1.dp.toPx()),", "style = Stroke(1.6.dp.toPx()),")
+
+          # Tab aktif biru
+          ubah(n, "Icon(imageVector = gambar, contentDescription = label)",
+               "val warnaTab = if (aktif) Color(0xFF007AFF) else androidx.compose.material3.LocalContentColor.current\n        Icon(imageVector = gambar, contentDescription = label, tint = warnaTab)")
+          ubah(n, "Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)",
+               "Text(label, color = warnaTab, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)")
           PY
 
       - name: Setup Java 25
