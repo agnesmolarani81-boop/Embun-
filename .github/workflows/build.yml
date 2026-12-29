@@ -1770,36 +1770,40 @@ jobs:
                         drawLayer(isi)
                         if (pilih >= 0) {
                             val diam = 1f - g.coerceIn(0f, 1f)
-                            val t = tekan * diam
                             val melar = (kotlin.math.abs(xTetes.velocity) * 0.04f).coerceAtMost(0.35f) * diam
                             val dasarW = androidx.compose.ui.unit.lerp(item, 56.dp, g).toPx()
-                            val w = dasarW * (1f + 0.18f * t + melar)
-                            val h = 56.dp.toPx() * (1f + 0.38f * t - melar * 0.35f)
                             val tengah = androidx.compose.ui.unit.lerp(4.dp + item * xTetes.value, 4.dp, g).toPx() + dasarW / 2
-                            val kiri = tengah - w / 2
-                            val atasT = 32.dp.toPx() - h / 2
-                            tetes.renderEffect = lensaTetes?.invoke(w, h, 18.dp.toPx(), 18.dp.toPx(), 1.12f + 0.18f * t, 0f)
-                            tetes.setRoundRectOutline(Offset.Zero, Size(w, h), h / 2)
-                            tetes.clip = true
-                            tetes.record(size = IntSize(w.toInt(), h.toInt())) {
-                                translate(-kiri, -atasT) {
-                                    translate(ryvonSumberPos.value.x - posTab.x, ryvonSumberPos.value.y - posTab.y) {
-                                        drawLayer(sumber)
+                            // 0.35 = tetesan diam, 1 = tetesan penuh
+                            val k = (maxOf(0.35f, tekan, lensa.value, melar * 3f) * diam).coerceIn(0f, 1f)
+                            val gw = dasarW * (1f + 0.2f * k + melar)
+                            val gh = 56.dp.toPx() * (1f + 0.32f * k - melar * 0.3f)
+                            val kiri = tengah - gw / 2
+                            val atasT = 32.dp.toPx() - gh / 2
+                            if (k < 0.03f) {
+                                drawRoundRect(Color.Black.copy(alpha = 0.08f), topLeft = Offset(kiri, atasT), size = Size(gw, gh), cornerRadius = CornerRadius(gh / 2))
+                            } else {
+                                tetes.renderEffect = lensaTetes?.invoke(gw, gh, 7.dp.toPx() + 5.dp.toPx() * k, 6.dp.toPx() + 4.dp.toPx() * k, 1.05f + 0.13f * k, 0f)
+                                tetes.setRoundRectOutline(Offset.Zero, Size(gw, gh), gh / 2)
+                                tetes.clip = true
+                                tetes.record(size = IntSize(gw.toInt(), gh.toInt())) {
+                                    translate(-kiri, -atasT) {
+                                        translate(ryvonSumberPos.value.x - posTab.x, ryvonSumberPos.value.y - posTab.y) {
+                                            drawLayer(sumber)
+                                        }
+                                        drawRoundRect(dasarTetes.copy(alpha = 0.55f), size = Size(this@drawWithContent.size.width, 64.dp.toPx()), cornerRadius = CornerRadius(32.dp.toPx()))
+                                        drawLayer(isi)
                                     }
-                                    drawRoundRect(dasarTetes.copy(alpha = 0.6f), size = Size(this@drawWithContent.size.width, 64.dp.toPx()), cornerRadius = CornerRadius(32.dp.toPx()))
-                                    drawLayer(isi)
                                 }
-                                drawRect(Color.Black.copy(alpha = 0.07f * (1f - t)))
-                            }
-                            translate(kiri, atasT) {
-                                drawLayer(tetes)
-                                drawRoundRect(
-                                    Brush.linearGradient(
-                                        listOf(Color.White, Color.Transparent, Color(0x5578C8FF), Color(0x55FF8CC8), Color.White),
-                                        start = Offset.Zero, end = Offset(w, h),
-                                    ),
-                                    size = Size(w, h), cornerRadius = CornerRadius(h / 2), style = Stroke(1.5.dp.toPx()),
-                                )
+                                translate(kiri, atasT) {
+                                    drawLayer(tetes)
+                                    drawRoundRect(
+                                        Brush.linearGradient(
+                                            listOf(Color.White, Color(0x44000000), Color(0xCC3AA8FF), Color(0xCCFF5AB4), Color(0xCCFFB43C)),
+                                            start = Offset.Zero, end = Offset(gw, gh),
+                                        ),
+                                        size = Size(gw, gh), cornerRadius = CornerRadius(gh / 2), style = Stroke(2.dp.toPx()),
+                                    )
+                                }
                             }
                         }
                     },
@@ -1844,9 +1848,9 @@ jobs:
               float2 q = m + (p - m) / zoom;
               float2 g = n * f * tarik;
               half4 tengah = content.eval(q - g);
-              half3 w = half3(content.eval(q - g * 1.15).r, tengah.g, content.eval(q - g * 0.85).b);
+              half3 w = half3(content.eval(q - g * 1.06).r, tengah.g, content.eval(q - g * 0.94).b);
               half terang = dot(w, half3(0.299, 0.587, 0.114));
-              w = clamp(mix(half3(terang), w, 1.7), 0.0, 1.0);
+              w = clamp(mix(half3(terang), w, 1.9), 0.0, 1.0);
               return half4(min(w, half3(tengah.a)), tengah.a);
           }
           \"\"\"
