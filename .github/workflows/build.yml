@@ -2919,7 +2919,7 @@ jobs:
           import androidx.compose.ui.unit.dp
           import androidx.compose.ui.unit.sp
           import androidx.lifecycle.compose.collectAsStateWithLifecycle
-          import com.metrolist.android.LocalPlayerConnection
+          import com.metrolist.android.playback.LocalPlayerConnection
           import com.metrolist.shared.db.MusicDatabase
           import com.metrolist.shared.model.AlbumItem
           import com.metrolist.shared.model.ArtistItem
