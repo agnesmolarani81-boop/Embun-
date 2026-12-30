@@ -2698,6 +2698,446 @@ jobs:
           impor(p, "com.metrolist.shared.ui.components.RyvonSpinner", "androidx.compose.ui.graphics.graphicsLayer")
           PY
 
+      - name: Audio/Video tanpa jeda dan hanya untuk lagu bervideo
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          a = Path("androidApp/src/main/kotlin/com/metrolist/android")
+          def ubah(f, lama, baru, n=1):
+              s = f.read_text()
+              assert s.count(lama) == n, (f.name, lama, s.count(lama))
+              f.write_text(s.replace(lama, baru))
+
+          # Lagu tetap jalan sementara video disiapkan di belakang
+          ubah(a / "playback/AndroidVideoModeController.kt",
+               "replaceInForeground = wantVideo,", "replaceInForeground = false,")
+
+          p = a / "ui/screens/RyvonPlayer.kt"
+          # Spinner tidak lagi di atas sampul
+          s = p.read_text()
+          s, k = re.subn(r"\n +if \(memuatVideo\) RyvonSpinner\(color = Color\.White\)", "", s)
+          assert k == 1
+          p.write_text(s)
+
+          # Tombol Audio/Video hanya untuk lagu yang punya video
+          ubah(p, "    val memuatVideo by player.isVideoModeResolving.collectAsState()\n",
+               "    val memuatVideo by player.isVideoModeResolving.collectAsState()\n"
+               "    val pencariVideo: com.metrolist.shared.api.musicvideo.MusicVideoResolver = koinInject()\n"
+               "    var adaVideo by remember(s.title, s.artists.displayNames()) { mutableStateOf(false) }\n"
+               "    LaunchedEffect(s.id) {\n"
+               "        adaVideo = s.isVideoSong ||\n"
+               "            pencariVideo.resolveMusicVideo(s) is com.metrolist.shared.api.musicvideo.MusicVideoResult.Found\n"
+               "    }\n")
+          s = p.read_text()
+          k = re.search(r"\n( +)Row\(Modifier\.align\(Alignment\.CenterHorizontally\)\.padding\(top = 10\.dp\)", s)
+          assert k
+          lekuk = k.group(1)
+          awal = k.start() + 1
+          akhir = s.index("\n" + lekuk + "}\n", awal) + len(lekuk) + 3
+          blok = s[awal:akhir]
+          blok = (lekuk + "if (video || (adaVideo && com.metrolist.shared.settings.Settings.shared.musicVideoPlaybackEnabled)) {\n"
+                  + "".join("    " + x + "\n" for x in blok.rstrip("\n").split("\n"))
+                  + lekuk + "}\n")
+          # Spinner kecil di sebelah tulisan yang dipencet
+          a1 = re.search(r"( +)Text\(\n +nama, fontWeight = FontWeight\.Bold, style = MaterialTheme\.typography\.labelLarge,\n +modifier = ", blok)
+          assert a1
+          j = a1.group(1)
+          blok = blok[:a1.start()] + j + "Row(\n" + j + "    verticalAlignment = Alignment.CenterVertically,\n" + j + "    modifier = " + blok[a1.end():]
+          ekor = ".padding(horizontal = 18.dp, vertical = 7.dp),\n" + j + ")\n"
+          assert ekor in blok, "ekor pil"
+          blok = blok.replace(ekor,
+              ".padding(horizontal = 18.dp, vertical = 7.dp),\n" + j + ") {\n"
+              + j + "    Text(nama, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)\n"
+              + j + "    if (memuatVideo && mau == v) RyvonSpinner(Modifier.padding(start = 6.dp).size(14.dp))\n"
+              + j + "}\n")
+          p.write_text(s[:awal] + blok + s[akhir:])
+          s = p.read_text()
+          i = s.index("\nimport ") + 1
+          p.write_text(s[:i] + "import com.metrolist.shared.model.isVideoSong\n" + s[i:])
+          PY
+
+      - name: Mini player sama di semua halaman
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("androidApp/src/main/kotlin/com/metrolist/android/ui/MetrolistApp.kt")
+          s = p.read_text()
+          lama = "                                if (shouldRenderMiniPlayer && !com.metrolist.shared.ui.navigation.ryvonMiniTampil.value) {\n                                    MiniPlayer(\n"
+          assert s.count(lama) == 1
+          s = s.replace(lama,
+              "                                if (shouldRenderMiniPlayer && !com.metrolist.shared.ui.navigation.ryvonMiniTampil.value && !isLandscape && !isAndroidTv) {\n"
+              "                                    // Halaman tanpa tab bar: kapsul yang sama dengan di Beranda\n"
+              "                                    com.metrolist.android.ui.screens.RyvonMini(\n"
+              "                                        playerConnection,\n"
+              "                                        Modifier\n"
+              "                                            .padding(horizontal = 16.dp)\n"
+              "                                            .fillMaxWidth()\n"
+              "                                            .height(64.dp)\n"
+              "                                            .shadow(10.dp, androidx.compose.foundation.shape.CircleShape, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.3f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.3f))\n"
+              "                                            .background(MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.CircleShape)\n"
+              "                                            .clip(androidx.compose.foundation.shape.CircleShape),\n"
+              "                                    ) { playerBottomSheetState.expandSoft() }\n"
+              "                                } else if (shouldRenderMiniPlayer && !com.metrolist.shared.ui.navigation.ryvonMiniTampil.value) {\n"
+              "                                    MiniPlayer(\n")
+          i = s.index("\nimport ") + 1
+          perlu = ["androidx.compose.foundation.background", "androidx.compose.foundation.layout.fillMaxWidth", "androidx.compose.foundation.layout.height",
+                   "androidx.compose.foundation.layout.padding", "androidx.compose.ui.draw.clip", "androidx.compose.ui.draw.shadow",
+                   "androidx.compose.material3.MaterialTheme", "androidx.compose.ui.unit.dp"]
+          p.write_text(s[:i] + "".join(f"import {x}\n" for x in perlu if f"import {x}\n" not in s) + s[i:])
+          PY
+
+      - name: Beranda baru, menu kaca lengkap, popup jeli
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          a = Path("androidApp/src/main/kotlin/com/metrolist/android/ui")
+          def ubah(f, lama, baru):
+              s = f.read_text()
+              assert s.count(lama) == 1, (f.name, lama, s.count(lama))
+              f.write_text(s.replace(lama, baru))
+          def impor(f, *nama):
+              s = f.read_text()
+              i = s.index("\nimport ") + 1
+              f.write_text(s[:i] + "".join(f"import {x}\n" for x in nama if f"import {x}\n" not in s) + s[i:])
+
+          ubah(a / "screens/HomeScreen.kt",
+               "    SideEffect { startupPresentation?.homeCacheReady = !uiState.isRestoringCache }\n",
+               "    SideEffect { startupPresentation?.homeCacheReady = !uiState.isRestoringCache }\n"
+               "    RyvonBeranda(\n"
+               "        viewModel.shared, floatingActionsBottomInset.value, scrollToTopEvents,\n"
+               "        onNavigateToAlbum, onNavigateToArtist, { onNavigateToPlaylist(it, null) },\n"
+               "    ) { startupPresentation?.homeLaidOut = true }\n"
+               "    if (uiState.hashCode() != 0 || uiState.hashCode() == 0) return\n")
+          ubah(a / "MetrolistApp.kt",
+               "navigationState.topLevelRoute in topLevelScreens && currentRoute in topLevelScreens\n",
+               "navigationState.topLevelRoute in topLevelScreens && currentRoute in topLevelScreens && currentRoute != Screen.Home\n")
+
+          p = a / "screens/RyvonPlayer.kt"
+          s = p.read_text()
+          i = s.index("if (panel == Panel.SEMUA) {\n")
+          j = s.index("} else {", i)
+          s = s[:i] + "if (panel == Panel.SEMUA) {\n                                MenuLain(vm, s) { panel = it }\n                            " + s[j:]
+          p.write_text(s)
+          ubah(p, ".kacaTebal(semua, 32.dp, 0.6f, 14.dp).then(telan),",
+                  ".jeliAir(TransformOrigin(1f, 0f)).kacaTebal(semua, 32.dp, 0.6f, 14.dp).then(telan),")
+          ubah(p, ".kacaTebal(semua, 36.dp, 0.6f, 14.dp).then(telan).padding(20.dp),",
+                  ".jeliAir(TransformOrigin(0.5f, 1f)).kacaTebal(semua, 36.dp, 0.6f, 14.dp).then(telan).padding(20.dp),")
+          p.write_text(p.read_text() + """
+          // Muncul kenyal seperti tetesan air: lebar dan tinggi memantul dengan irama berbeda
+          @Composable
+          private fun Modifier.jeliAir(asal: TransformOrigin): Modifier {
+              val x = remember { Animatable(0f) }
+              val y = remember { Animatable(0f) }
+              LaunchedEffect(Unit) { x.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 420f)) }
+              LaunchedEffect(Unit) { y.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 260f)) }
+              return graphicsLayer {
+                  transformOrigin = asal
+                  scaleX = 0.55f + 0.45f * x.value
+                  scaleY = 0.35f + 0.65f * y.value
+                  alpha = (x.value * 2.5f).coerceIn(0f, 1f)
+              }.drawWithContent {
+                  drawContent()
+                  drawRoundRect(
+                      Brush.linearGradient(listOf(Color.White, Color.Transparent, Color.White.copy(alpha = 0.6f))),
+                      cornerRadius = androidx.compose.ui.geometry.CornerRadius(32.dp.toPx()),
+                      style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()),
+                  )
+              }
+          }
+
+          @Composable
+          private fun MenuLain(vm: PlayerViewModel, s: com.metrolist.shared.model.SongItem, ke: (Panel) -> Unit) {
+              val unduhan: com.metrolist.android.playback.SongDownloadManager = koinInject()
+              val cache: com.metrolist.android.playback.AudioCacheManager = koinInject()
+              val izin = com.metrolist.android.ui.download.rememberDownloadPermissionGate()
+              val tambah = com.metrolist.android.LocalPlaylistAdder.current
+              val scope = rememberCoroutineScope()
+              val konteks = LocalContext.current
+              var terunduh by remember(s.id) { mutableStateOf(false) }
+              LaunchedEffect(s.id) { terunduh = cache.isDownloaded(s.id, readSpanProbe = true) }
+              fun kabar(teks: String) = android.widget.Toast.makeText(konteks, teks, android.widget.Toast.LENGTH_SHORT).show()
+              Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+                  Baris("Kembali", MetrolistIcons.Filled.MoreHoriz) { ke(Panel.MENU) }
+                  Baris("Masukkan ke playlist", MetrolistIcons.Filled.Add) {
+                      tambah(listOf(s))
+                      ke(Panel.TIDAK)
+                  }
+                  Baris(if (terunduh) "Hapus unduhan" else "Unduh", if (terunduh) MetrolistIcons.Outlined.OfflinePin else MetrolistIcons.Outlined.Download) {
+                      if (terunduh) {
+                          scope.launch {
+                              if (unduhan.removeDownload(s)) {
+                                  terunduh = false
+                                  kabar("Unduhan dihapus")
+                              }
+                          }
+                      } else {
+                          izin { scope.launch { kabar(if (unduhan.download(s)) "Mulai mengunduh" else "Gagal mengunduh") } }
+                      }
+                  }
+                  Baris("Tandai tidak disukai", MetrolistIcons.Outlined.ThumbDown) {
+                      vm.toggleDislikeCurrentSong()
+                      kabar("Tanda tidak disukai diubah")
+                  }
+                  Baris("Blokir artis", MetrolistIcons.Outlined.Block) {
+                      vm.blockCurrentArtist()
+                      kabar("Artis diblokir")
+                      ke(Panel.TIDAK)
+                  }
+              }
+          }
+          """.replace("\n          ", "\n"))
+          impor(p, "androidx.compose.animation.core.Animatable", "androidx.compose.ui.graphics.TransformOrigin",
+                "androidx.compose.ui.graphics.graphicsLayer", "androidx.compose.runtime.rememberCoroutineScope", "kotlinx.coroutines.launch")
+
+          (a / "screens/RyvonBeranda.kt").write_text("""package com.metrolist.android.ui.screens
+
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.LazyRow
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.foundation.lazy.rememberLazyListState
+          import androidx.compose.foundation.shape.CircleShape
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material3.*
+          import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.graphics.Brush
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.layout.onPlaced
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.text.style.TextOverflow
+          import androidx.compose.ui.unit.Dp
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import androidx.lifecycle.compose.collectAsStateWithLifecycle
+          import com.metrolist.android.LocalPlayerConnection
+          import com.metrolist.shared.db.MusicDatabase
+          import com.metrolist.shared.model.AlbumItem
+          import com.metrolist.shared.model.ArtistItem
+          import com.metrolist.shared.model.PlaylistItem
+          import com.metrolist.shared.model.SongItem
+          import com.metrolist.shared.model.YTItem
+          import com.metrolist.shared.settings.displayNames
+          import com.metrolist.shared.ui.components.RyvonSpinner
+          import com.metrolist.shared.ui.components.images.AsyncImage
+          import com.metrolist.shared.ui.icons.MetrolistIcons
+          import com.metrolist.shared.viewmodels.HomeViewModel
+          import kotlinx.coroutines.flow.Flow
+          import org.koin.compose.koinInject
+
+          private val Tinta = Color(0xFF17171A)
+          private val Abu = Color(0xFF6B6B72)
+
+          @OptIn(ExperimentalMaterial3Api::class)
+          @Composable
+          fun RyvonBeranda(
+              vm: HomeViewModel, bawah: Dp, keAtas: Flow<Long>,
+              keAlbum: (String) -> Unit, keArtis: (String) -> Unit, kePlaylist: (String) -> Unit, tampil: () -> Unit,
+          ) {
+              val ui by vm.uiState.collectAsStateWithLifecycle()
+              val player = LocalPlayerConnection.current
+              val database: MusicDatabase = koinInject()
+              val daftar = rememberLazyListState()
+              var segar by remember { mutableStateOf(false) }
+              var pilihan by remember { mutableIntStateOf(1) }
+              LaunchedEffect(keAtas) {
+                  var pertama = true
+                  keAtas.collect {
+                      if (!pertama) daftar.animateScrollToItem(0)
+                      pertama = false
+                  }
+              }
+              val hampirHabis by remember { derivedStateOf { (daftar.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= daftar.layoutInfo.totalItemsCount - 3 } }
+              LaunchedEffect(hampirHabis, ui.continuation) { if (hampirHabis && ui.continuation != null) vm.loadMoreSections() }
+
+              fun putar(lagu: List<SongItem>, i: Int, judul: String) {
+                  if (lagu.isNotEmpty()) player?.playQueue(lagu, i, judul)
+              }
+              fun buka(x: YTItem) {
+                  when (x) {
+                      is SongItem -> putar(listOf(x), 0, x.title)
+                      is AlbumItem -> keAlbum(x.id)
+                      is ArtistItem -> keArtis(x.id)
+                      is PlaylistItem -> kePlaylist(x.id)
+                      else -> {}
+                  }
+              }
+
+              val akrab = (ui.keepListening + ui.forgottenFavorites).distinctBy { it.id }
+              val baru = (ui.trending + ui.quickPicks).filter { t -> akrab.none { it.id == t.id } }.distinctBy { it.id }
+              val campur = (0 until maxOf(akrab.size, baru.size)).flatMap { listOfNotNull(baru.getOrNull(it), akrab.getOrNull(it)) }
+              val selera = listOf(akrab, campur, baru)[pilihan].take(6)
+              val bagian = ui.data.orEmpty().ifEmpty { ui.sections }
+              val kenalan = ui.similarRecommendations.flatMap { it.items }.filterIsInstance<SongItem>().distinctBy { it.id }.take(5)
+              val semua = (campur + ui.trending).distinctBy { it.id }
+
+              Box(Modifier.fillMaxSize().background(Color(0xFFF2F2F4)).background(Brush.verticalGradient(0f to Color(0xFFF6DADB), 1f to Color(0x00F2F2F4), endY = 900f)).onPlaced { tampil() }) {
+                  PullToRefreshBox(
+                      isRefreshing = segar,
+                      onRefresh = {
+                          segar = true
+                          vm.refresh { segar = false }
+                      },
+                      indicator = { if (segar) RyvonSpinner(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp), color = Tinta) },
+                      modifier = Modifier.fillMaxSize(),
+                  ) {
+                      LazyColumn(
+                          state = daftar,
+                          modifier = Modifier.fillMaxSize(),
+                          contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 56.dp, bottom = bawah + 190.dp),
+                          verticalArrangement = Arrangement.spacedBy(14.dp),
+                      ) {
+                          item {
+                              Column(Modifier.statusBarsPadding()) {
+                                  val tanggal = java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM", java.util.Locale("id", "ID")).format(java.time.LocalDate.now())
+                                  Text(tanggal, color = Abu, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                  Text("Beranda", color = Tinta, fontWeight = FontWeight.ExtraBold, fontSize = 34.sp)
+                              }
+                          }
+                          item { Surface(shape = RoundedCornerShape(24.dp), color = Color.White.copy(alpha = 0.75f)) { RyvonStreakCard(database) } }
+                          if (selera.isNotEmpty()) item {
+                              Judul("Selera kamu", "Dari lagu yang kamu putar")
+                              Row(verticalAlignment = Alignment.CenterVertically) {
+                                  Pil(listOf("Akrab", "Campur", "Baru"), pilihan, Modifier.weight(1f)) { pilihan = it }
+                                  Spacer(Modifier.width(12.dp))
+                                  Bulat(Tinta, Color.White) { putar(selera, 0, "Selera kamu") }
+                              }
+                              Spacer(Modifier.height(12.dp))
+                              Kartu(selera, 5, ::putar, "Selera kamu")
+                          }
+                          if (kenalan.isNotEmpty()) item {
+                              Judul("Kenalan baru", "Mirip yang kamu suka") { putar(kenalan, 0, "Kenalan baru") }
+                              Kartu(kenalan, 5, ::putar, "Kenalan baru")
+                          }
+                          if (ui.chips.isNotEmpty()) item {
+                              Judul("Rekomendasi YouTube", "Dari YouTube Music")
+                              LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                  items(ui.chips) { c ->
+                                      val aktif = ui.selectedChip == c
+                                      Surface(onClick = { vm.toggleChip(c) }, shape = CircleShape, color = if (aktif) Color.White else Color(0xFFDCDCE0)) {
+                                          Text(c.title, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = Tinta, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                      }
+                                  }
+                              }
+                          }
+                          if (ui.quickPicks.isNotEmpty()) item {
+                              Judul("Mix lagu", null) { putar(ui.quickPicks, 0, "Mix lagu") }
+                              Kartu(ui.quickPicks, 5, ::putar, "Mix lagu")
+                          }
+                          if (ui.trending.isNotEmpty()) item {
+                              Judul("Lagu trending untuk kamu", null) { putar(ui.trending, 0, "Trending") }
+                              Kartu(ui.trending, 5, ::putar, "Trending")
+                          }
+                          if (ui.newReleases.isNotEmpty()) item {
+                              Judul("Rilis baru", null)
+                              Deret(ui.newReleases, ::buka)
+                          }
+                          items(bagian.filter { it.items.isNotEmpty() }) { b ->
+                              Column {
+                                  Judul(b.title, b.subtitle)
+                                  val lagu = b.items.filterIsInstance<SongItem>()
+                                  if (lagu.size == b.items.size) Kartu(lagu, 5, ::putar, b.title) else Deret(b.items, ::buka)
+                              }
+                          }
+                          if (ui.isLoading && semua.isEmpty()) item { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { RyvonSpinner(color = Tinta) } }
+                      }
+                  }
+                  val digulir by remember { derivedStateOf { daftar.firstVisibleItemIndex > 0 } }
+                  Box(Modifier.fillMaxWidth().background(if (digulir) Color(0xEEF5E6E7) else Color.Transparent).statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                      if (digulir) Text("Beranda", Modifier.align(Alignment.Center), color = Tinta, fontWeight = FontWeight.Bold)
+                      Surface(
+                          onClick = { putar(semua.shuffled(), 0, "Acak") },
+                          shape = CircleShape, color = Color.White.copy(alpha = 0.75f), shadowElevation = 3.dp,
+                          modifier = Modifier.align(Alignment.CenterEnd),
+                      ) {
+                          Row(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                              Icon(IkonRyvon.Acak, null, Modifier.size(18.dp), tint = Tinta)
+                              Text("Acak", Modifier.padding(start = 8.dp), color = Tinta, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                          }
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          private fun Judul(judul: String, ket: String?, putar: (() -> Unit)? = null) {
+              Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                  Column(Modifier.weight(1f)) {
+                      Text(judul, color = Tinta, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+                      if (ket != null) Text(ket, color = Abu, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                  }
+                  if (putar != null) Bulat(Color.White, Tinta, putar)
+              }
+          }
+
+          @Composable
+          private fun Bulat(latar: Color, warna: Color, klik: () -> Unit) {
+              Surface(onClick = klik, shape = CircleShape, color = latar) {
+                  Icon(MetrolistIcons.Filled.PlayArrow, "Putar", Modifier.padding(10.dp).size(24.dp), tint = warna)
+              }
+          }
+
+          @Composable
+          private fun Pil(nama: List<String>, pilihan: Int, modifier: Modifier, pilih: (Int) -> Unit) {
+              Row(modifier.background(Color(0xFFDCDCE0), CircleShape).padding(3.dp)) {
+                  nama.forEachIndexed { i, n ->
+                      Box(
+                          Modifier.weight(1f).clip(CircleShape).background(if (i == pilihan) Color.White else Color.Transparent)
+                              .clickable { pilih(i) }.padding(vertical = 9.dp),
+                          contentAlignment = Alignment.Center,
+                      ) { Text(n, color = if (i == pilihan) Tinta else Abu, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                  }
+              }
+          }
+
+          @Composable
+          private fun Kartu(lagu: List<SongItem>, awal: Int, putar: (List<SongItem>, Int, String) -> Unit, judul: String) {
+              var buka by remember(judul) { mutableStateOf(false) }
+              Surface(shape = RoundedCornerShape(22.dp), color = Color.White.copy(alpha = 0.85f)) {
+                  Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                      lagu.take(if (buka) 20 else awal).forEachIndexed { i, s ->
+                          Row(Modifier.fillMaxWidth().clickable { putar(lagu, i, judul) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                              AsyncImage(url = s.thumbnail, modifier = Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)))
+                              Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                  Text(s.title, color = Tinta, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                  Text(s.artists.displayNames(), color = Abu, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                              }
+                          }
+                      }
+                      if (lagu.size > awal) {
+                          Text(
+                              if (buka) "Ringkas" else "Lihat semua " + minOf(lagu.size, 20) + " lagu",
+                              Modifier.fillMaxWidth().clickable { buka = !buka }.padding(vertical = 12.dp),
+                              color = Tinta, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                          )
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          private fun Deret(isi: List<YTItem>, buka: (YTItem) -> Unit) {
+              LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                  items(isi) { x ->
+                      Column(Modifier.width(140.dp).clickable { buka(x) }) {
+                          AsyncImage(url = x.thumbnail, modifier = Modifier.size(140.dp).clip(if (x is ArtistItem) CircleShape else RoundedCornerShape(18.dp)))
+                          Text(x.title, Modifier.padding(top = 6.dp), color = Tinta, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                      }
+                  }
+              }
+          }
+          """)
+          PY
+
       - name: Setup Java 25
         uses: actions/setup-java@v4
         with:
