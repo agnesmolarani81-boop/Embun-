@@ -190,11 +190,11 @@ jobs:
       - name: Versi Ryvon
         working-directory: source
         run: |
-          sed -i 's/^appVersion=.*/appVersion=0.2.0/' gradle.properties
+          sed -i 's/^appVersion=.*/appVersion=0.2.1/' gradle.properties
           sed -i 's/"UPDATER_ENABLED", "true"/"UPDATER_ENABLED", "false"/' androidApp/build.gradle.kts
-          grep -qx 'appVersion=0.2.0' gradle.properties
-          sed -i 's/versionCode = 157$/versionCode = 11/' androidApp/build.gradle.kts
-          grep -q 'versionCode = 11$' androidApp/build.gradle.kts
+          grep -qx 'appVersion=0.2.1' gradle.properties
+          sed -i 's/versionCode = 157$/versionCode = 12/' androidApp/build.gradle.kts
+          grep -q 'versionCode = 12$' androidApp/build.gradle.kts
           ! grep -q '"UPDATER_ENABLED", "true"' androidApp/build.gradle.kts
 
       - name: Ganti teks Metrolist
@@ -3525,15 +3525,27 @@ jobs:
         run: |
           python3 - <<'PY'
           LIRIK = r'''// Posisi dihaluskan per frame supaya isian huruf mengikuti lagu.
-                                          var halus by remember { mutableLongStateOf(posisi) }
-                                          LaunchedEffect(posisi, main) {
-                                              halus = posisi
-                                              if (main) {
-                                                  val mulai = withFrameMillis { it }
-                                                  while (true) withFrameMillis { halus = posisi + ((it - mulai) * laju).toLong() }
+                                          var halus by remember(s.id) { mutableLongStateOf(posisi) }
+                                          val posisiKini by rememberUpdatedState(posisi)
+                                          LaunchedEffect(s.id, main, laju) {
+                                              var jam = posisiKini.toDouble()
+                                              var acuan = posisiKini
+                                              var saatAcuan = withFrameMillis { it }
+                                              var lalu = saatAcuan
+                                              while (true) withFrameMillis { kini ->
+                                                  if (posisiKini != acuan) {
+                                                      acuan = posisiKini
+                                                      saatAcuan = kini
+                                                  }
+                                                  val target = acuan + if (main) (kini - saatAcuan) * laju.toDouble() else 0.0
+                                                  if (main) jam += (kini - lalu) * laju.toDouble()
+                                                  val selisih = target - jam
+                                                  jam = if (kotlin.math.abs(selisih) > 800) target else jam + selisih * 0.04
+                                                  lalu = kini
+                                                  halus = jam.toLong()
                                               }
                                           }
-                                          LazyColumn(Modifier.fillMaxSize(), state = daftar, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 24.dp)) {
+                                          LazyColumn(Modifier.fillMaxSize().kacaTebal(latar, 28.dp, 0.55f), state = daftar, contentPadding = PaddingValues(20.dp)) {
                                               itemsIndexed(baris) { i, b ->
                                                   val habis = b.endTime ?: baris.getOrNull(i + 1)?.time ?: (b.time + 4000L)
                                                   BarisKaraoke(
@@ -3566,27 +3578,34 @@ jobs:
           // Baris abu-abu, lalu terisi hitam dari kiri ke kanan mengikuti lagu.
           @Composable
           private fun BarisKaraoke(teks: String, penuh: Boolean, maju: (() -> Float)?, klik: () -> Unit) {
-              val gaya = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
+              val gaya = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
               var tata by remember(teks) { mutableStateOf<TextLayoutResult?>(null) }
-              Box(Modifier.fillMaxWidth().clickable(onClick = klik).padding(vertical = 12.dp)) {
+              Box(Modifier.fillMaxWidth().clickable(onClick = klik).padding(vertical = 10.dp)) {
                   Text(teks, style = gaya, color = if (penuh) tinta else tinta.copy(alpha = 0.45f), onTextLayout = { tata = it })
                   if (maju != null) {
                       Text(
                           teks, style = gaya, color = tinta,
-                          modifier = Modifier.drawWithContent {
-                              val t = tata ?: return@drawWithContent
-                              val posisiHuruf = maju().coerceIn(0f, 1f) * teks.length
-                              if (posisiHuruf <= 0f) return@drawWithContent
-                              val n = posisiHuruf.toInt().coerceIn(0, (teks.length - 1).coerceAtLeast(0))
-                              val barisKe = t.getLineForOffset(n)
-                              val kiri = t.getHorizontalPosition(n, true)
-                              val kanan = t.getHorizontalPosition((n + 1).coerceAtMost(t.getLineEnd(barisKe, true)), true)
-                              val x = if (posisiHuruf >= teks.length) t.getLineRight(barisKe) else kiri + (kanan - kiri).coerceAtLeast(0f) * (posisiHuruf - n)
-                              val area = Path()
-                              if (barisKe > 0) area.addRect(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, t.getLineTop(barisKe)))
-                              area.addRect(androidx.compose.ui.geometry.Rect(0f, t.getLineTop(barisKe), x, t.getLineBottom(barisKe)))
-                              clipPath(area) { this@drawWithContent.drawContent() }
-                          },
+                          modifier = Modifier
+                              .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                              .drawWithContent {
+                                  val t = tata ?: return@drawWithContent
+                                  val posisiHuruf = maju().coerceIn(0f, 1f) * teks.length
+                                  if (posisiHuruf <= 0f) return@drawWithContent
+                                  drawContent()
+                                  val n = posisiHuruf.toInt().coerceIn(0, (teks.length - 1).coerceAtLeast(0))
+                                  val barisKe = t.getLineForOffset(n)
+                                  val kiri = t.getHorizontalPosition(n, true)
+                                  val kanan = t.getHorizontalPosition((n + 1).coerceAtMost(t.getLineEnd(barisKe, true)), true)
+                                  val x = if (posisiHuruf >= teks.length) t.getLineRight(barisKe) + 40f else kiri + (kanan - kiri).coerceAtLeast(0f) * (posisiHuruf - n)
+                                  val atas = t.getLineTop(barisKe)
+                                  val bawah = t.getLineBottom(barisKe)
+                                  val lembut = 18.dp.toPx()
+                                  drawRect(
+                                      Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = x - lembut, endX = x + lembut),
+                                      topLeft = Offset(0f, atas), size = androidx.compose.ui.geometry.Size(size.width, bawah - atas), blendMode = BlendMode.DstIn,
+                                  )
+                                  drawRect(Color.Transparent, topLeft = Offset(0f, bawah), size = androidx.compose.ui.geometry.Size(size.width, size.height), blendMode = BlendMode.Clear)
+                              },
                       )
                   }
               }
@@ -3604,16 +3623,89 @@ jobs:
           i = s.index(awal)
           j = s.index("\n                            }\n                        } else {", i)
           s = s[:i] + LIRIK + s[j:]
-          # Lirik tampil bersih di latar terang, tanpa header
-          ubah("                Box(Modifier.fillMaxSize().background(kuas))\n                PosterRyvon(s.thumbnail, video, platform)\n",
-               "                Box(Modifier.fillMaxSize().background(kuas))\n                PosterRyvon(s.thumbnail, video, platform)\n                if (panel == Panel.LIRIK) Box(Modifier.fillMaxSize().background(Color(0xFFEDEFF1).copy(alpha = 0.93f)))\n")
-          ubah("CompositionLocalProvider(LocalContentColor provides Color.White) {\n                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)",
-               "if (panel != Panel.LIRIK) CompositionLocalProvider(LocalContentColor provides Color.White) {\n                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)")
           s = s.rstrip() + "\n" + KARAOKE
           imp = ["androidx.compose.ui.graphics.drawscope.clipPath", "androidx.compose.ui.text.TextLayoutResult", "androidx.compose.ui.unit.sp"]
           k = s.index("\nimport ") + 1
           s = s[:k] + "".join(f"import {x}\n" for x in imp if f"import {x}\n" not in s) + s[k:]
           r.write_text(s)
+          PY
+
+      - name: Tetesan air saat tab digeser
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          n = Path("shared/src/commonMain/kotlin/com/metrolist/shared/ui/navigation/FloatingNavigationBar.kt")
+          s = n.read_text()
+          def ubah(lama, baru):
+              global s
+              assert s.count(lama) == 1, (lama, s.count(lama))
+              s = s.replace(lama, baru)
+
+          # Saat digeser: oval jadi tetesan air, bar ikut melengkung
+          ubah("            Box(\n                Modifier\n                    .align(Alignment.BottomStart)\n                    .offset(x = lerp(awal, 0.dp, g))",
+               """            val tetes = remember { Animatable(0f) }
+                      val diseret = jari != null
+                      androidx.compose.runtime.LaunchedEffect(diseret) {
+                          tetes.animateTo(if (diseret) 1f else 0f, spring(dampingRatio = if (diseret) 0.5f else 0.38f, stiffness = 320f))
+                      }
+                      Box(
+                          Modifier
+                              .align(Alignment.BottomStart)
+                              .offset(x = lerp(awal, 0.dp, g))""")
+          ubah("val gw = dasarW * 1.07f\n", "val k = tetes.value * (1f - g.coerceIn(0f, 1f))\n                            val melar = (kotlin.math.abs(xOval.velocity) * 0.03f).coerceAtMost(0.22f) * k.coerceIn(0f, 1f)\n                            val gw = dasarW * (1.07f + 0.14f * k + melar)\n")
+          ubah("val gh = 62.dp.toPx()\n", "val gh = 62.dp.toPx() * (1f + 0.2f * k - melar * 0.4f)\n")
+          ubah("fun kiri(i: Float) = androidx.compose.ui.unit.lerp(4.dp + item * i, 4.dp, g).toPx() + (dasarW - gw) / 2",
+               "fun kiri(i: Float) = androidx.compose.ui.unit.lerp(4.dp + item * i, 4.dp, g).toPx() + (dasarW - gw) / 2")
+          ubah("val a = cembung.value\n", "val a = maxOf(cembung.value, k.coerceIn(0f, 1f))\n")
+          ubah("Box(Modifier.width(lerp(penuh, 64.dp, g)).height(64.dp).kaca(sumber))",
+               "Box(Modifier.width(lerp(penuh, 64.dp, g)).height(64.dp).kaca(sumber, BentukTetes(with(density) { (4.dp + item * (xOval.value + 0.5f)).toPx() }, with(density) { (item * 0.85f).toPx() }, with(density) { 7.dp.toPx() } * tetes.value * (1f - g.coerceIn(0f, 1f)))))")
+          ubah(".graphicsLayer { alpha = if (aktif) 1f else (1f - g * 2f).coerceIn(0f, 1f) },",
+               """.graphicsLayer {
+                                              alpha = if (aktif) 1f else (1f - g * 2f).coerceIn(0f, 1f)
+                                              // Ikon di bawah tetesan ikut diperbesar.
+                                              val dekat = (1f - kotlin.math.abs(xOval.value - i)).coerceIn(0f, 1f)
+                                              val z = 1f + 0.16f * dekat * tetes.value
+                                              scaleX = z
+                                              scaleY = z
+                                          },""")
+          ubah("private fun Modifier.kaca(sumber: GraphicsLayer): Modifier {", "private fun Modifier.kaca(sumber: GraphicsLayer, bentuk: androidx.compose.ui.graphics.Shape = CircleShape): Modifier {")
+          i = s.index("private fun Modifier.kaca(")
+          j = s.index(".border(1.dp, Color.White.copy(alpha = 0.8f), CircleShape)", i)
+          badan = s[i:j + len(".border(1.dp, Color.White.copy(alpha = 0.8f), CircleShape)")]
+          baru = badan.replace("clip = false", "clip = false").replace(".shadow(10.dp, CircleShape,", ".shadow(10.dp, bentuk,").replace(".clip(CircleShape)", ".clip(bentuk)").replace("            drawLayer(buram)\n", "            drawRect(dasar, Offset(0f, -12.dp.toPx()), androidx.compose.ui.geometry.Size(size.width, size.height + 24.dp.toPx()))\n            drawLayer(buram)\n").replace("drawRect(dasar.copy(alpha = 0.45f))", "drawRect(dasar.copy(alpha = 0.45f), Offset(0f, -12.dp.toPx()), androidx.compose.ui.geometry.Size(size.width, size.height + 24.dp.toPx()))").replace(".border(1.dp, Color.White.copy(alpha = 0.8f), CircleShape)", ".border(1.dp, Color.White.copy(alpha = 0.8f), bentuk)")
+          assert baru.count("bentuk") >= 4
+          s = s.replace(badan, baru)
+          s += """
+          // Kapsul yang menggembung mulus di sekitar tetesan.
+          private class BentukTetes(private val tengah: Float, private val lebar: Float, private val gembung: Float) : androidx.compose.ui.graphics.Shape {
+              override fun createOutline(
+                  size: androidx.compose.ui.geometry.Size,
+                  layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                  density: androidx.compose.ui.unit.Density,
+              ): androidx.compose.ui.graphics.Outline {
+                  val h = size.height
+                  val kapsul = androidx.compose.ui.graphics.Path().apply {
+                      addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, h, CornerRadius(h / 2)))
+                  }
+                  if (gembung < 0.5f) return androidx.compose.ui.graphics.Outline.Generic(kapsul)
+                  val b = gembung
+                  val tetesan = androidx.compose.ui.graphics.Path().apply {
+                      moveTo(tengah - lebar, 0.5f)
+                      cubicTo(tengah - lebar * 0.5f, 0f, tengah - lebar * 0.55f, -b, tengah, -b)
+                      cubicTo(tengah + lebar * 0.55f, -b, tengah + lebar * 0.5f, 0f, tengah + lebar, 0.5f)
+                      lineTo(tengah + lebar, h - 0.5f)
+                      cubicTo(tengah + lebar * 0.5f, h, tengah + lebar * 0.55f, h + b, tengah, h + b)
+                      cubicTo(tengah - lebar * 0.55f, h + b, tengah - lebar * 0.5f, h, tengah - lebar, h - 0.5f)
+                      close()
+                  }
+                  val gabung = androidx.compose.ui.graphics.Path()
+                  gabung.op(kapsul, tetesan, androidx.compose.ui.graphics.PathOperation.Union)
+                  return androidx.compose.ui.graphics.Outline.Generic(gabung)
+              }
+          }
+          """
+          n.write_text(s)
           PY
 
       - name: Setup Java 25
