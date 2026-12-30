@@ -190,11 +190,11 @@ jobs:
       - name: Versi Ryvon
         working-directory: source
         run: |
-          sed -i 's/^appVersion=.*/appVersion=0.1.8/' gradle.properties
+          sed -i 's/^appVersion=.*/appVersion=0.2.0/' gradle.properties
           sed -i 's/"UPDATER_ENABLED", "true"/"UPDATER_ENABLED", "false"/' androidApp/build.gradle.kts
-          grep -qx 'appVersion=0.1.8' gradle.properties
-          sed -i 's/versionCode = 157$/versionCode = 9/' androidApp/build.gradle.kts
-          grep -q 'versionCode = 9$' androidApp/build.gradle.kts
+          grep -qx 'appVersion=0.2.0' gradle.properties
+          sed -i 's/versionCode = 157$/versionCode = 11/' androidApp/build.gradle.kts
+          grep -q 'versionCode = 11$' androidApp/build.gradle.kts
           ! grep -q '"UPDATER_ENABLED", "true"' androidApp/build.gradle.kts
 
       - name: Ganti teks Metrolist
@@ -3371,6 +3371,249 @@ jobs:
                       checked = aktif,
                       onCheckedChange = ubah,
                   )""")
+          PY
+
+      - name: Tab bar kaca cembung tanpa jelly
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          OVAL = r'''            var tahan by remember { androidx.compose.runtime.mutableStateOf(false) }
+                      // Item yang sedang ditekan, terpisah dari item yang terpilih.
+                      var ditekan by remember { androidx.compose.runtime.mutableStateOf(0) }
+                      var jari by remember { androidx.compose.runtime.mutableStateOf<Float?>(null) }
+                      val pilihKini by androidx.compose.runtime.rememberUpdatedState(onSelect)
+                      val lebarPx = with(density) { item.toPx() }
+                      val tepiPx = with(density) { 4.dp.toPx() }
+                      val terakhir = (pil.size - 1).coerceAtLeast(0)
+                      val geserJari = jari?.let { ((it - tepiPx) / lebarPx - 0.5f).coerceIn(0f, terakhir.toFloat()) }
+                      val xOval = remember { Animatable(pilih.coerceAtLeast(0).toFloat()) }
+                      val tujuan = geserJari ?: pilih.coerceAtLeast(0).toFloat()
+                      androidx.compose.runtime.LaunchedEffect(tujuan) {
+                          xOval.animateTo(tujuan, tween(if (geserJari != null) 60 else 220, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                      }
+                      val cembung = remember { Animatable(0f) }
+                      androidx.compose.runtime.LaunchedEffect(tahan) {
+                          if (tahan) {
+                              cembung.animateTo(1f, tween(90))
+                          } else if (cembung.value > 0f) {
+                              if (cembung.value < 0.8f) cembung.animateTo(0.8f, tween(60))
+                              cembung.animateTo(0f, tween(180))
+                          }
+                      }
+                      Box(
+                          Modifier
+                              .align(Alignment.BottomStart)
+                              .offset(x = lerp(awal, 0.dp, g))
+                              .pointerInput(pil.size, lebarPx) {
+                                  awaitEachGesture {
+                                      val awalSentuh = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                      if (g > 0.5f) return@awaitEachGesture
+                                      var x = awalSentuh.position.x
+                                      ditekan = ((x - tepiPx) / lebarPx).toInt().coerceIn(0, terakhir)
+                                      tahan = true
+                                      var digeser = false
+                                      while (true) {
+                                          val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == awalSentuh.id } ?: break
+                                          if (!c.pressed) {
+                                              if (digeser) c.consume()
+                                              break
+                                          }
+                                          x = c.position.x
+                                          if (kotlin.math.abs(x - awalSentuh.position.x) > viewConfiguration.touchSlop) digeser = true
+                                          if (digeser) {
+                                              jari = x
+                                              ditekan = ((x - tepiPx) / lebarPx).toInt().coerceIn(0, terakhir)
+                                              c.consume()
+                                          }
+                                      }
+                                      tahan = false
+                                      jari = null
+                                      if (digeser) pilihKini(pil[ditekan].key)
+                                  }
+                              }
+                              .drawWithContent {
+                                  drawContent()
+                                  if (pilih >= 0) {
+                                      // Ukuran oval tetap, hanya posisinya yang berpindah.
+                                      val dasarW = androidx.compose.ui.unit.lerp(item, 56.dp, g).toPx()
+                                      val gw = dasarW * 1.07f
+                                      val gh = 62.dp.toPx()
+                                      fun kiri(i: Float) = androidx.compose.ui.unit.lerp(4.dp + item * i, 4.dp, g).toPx() + (dasarW - gw) / 2
+                                      val atasT = 32.dp.toPx() - gh / 2
+                                      drawRoundRect(Color.Black.copy(alpha = 0.08f), Offset(kiri(xOval.value), atasT), Size(gw, gh), CornerRadius(gh / 2))
+                                      val a = cembung.value
+                                      if (a > 0f) {
+                                          val i = if (jari != null) xOval.value else ditekan.toFloat()
+                                          kacaCembung(Offset(kiri(i), atasT), Size(gw, gh), a)
+                                      }
+                                  }
+                              },
+                      ) {
+          '''
+          KACA = r'''
+          // Ilusi kaca cembung: kilau di atas, pantulan di bawah, tepi terang. Hanya gradasi, tanpa blur.
+          private fun DrawScope.kacaCembung(kiriAtas: Offset, ukuran: Size, a: Float) {
+              val sudut = CornerRadius(ukuran.height / 2)
+              drawRoundRect(
+                  Brush.verticalGradient(
+                      0f to Color.White.copy(alpha = 0.55f * a),
+                      0.35f to Color.White.copy(alpha = 0.08f * a),
+                      0.7f to Color.Black.copy(alpha = 0.02f * a),
+                      1f to Color.White.copy(alpha = 0.45f * a),
+                      startY = kiriAtas.y, endY = kiriAtas.y + ukuran.height,
+                  ),
+                  kiriAtas, ukuran, sudut,
+              )
+              drawRoundRect(
+                  Brush.verticalGradient(
+                      listOf(Color.White.copy(alpha = a), Color.Black.copy(alpha = 0.12f * a), Color.White.copy(alpha = 0.9f * a)),
+                      startY = kiriAtas.y, endY = kiriAtas.y + ukuran.height,
+                  ),
+                  kiriAtas, ukuran, sudut, style = Stroke(1.5.dp.toPx()),
+              )
+          }
+
+          @Composable
+          private fun Modifier.cembung(sumber: MutableInteractionSource): Modifier {
+              val tekan by sumber.collectIsPressedAsState()
+              val a by animateFloatAsState(if (tekan) 1f else 0f, tween(if (tekan) 90 else 180), label = "cembung")
+              return this.drawWithContent {
+                  drawContent()
+                  if (a > 0f) kacaCembung(Offset.Zero, size, a)
+              }
+          }
+          '''
+          from pathlib import Path
+          n = Path("shared/src/commonMain/kotlin/com/metrolist/shared/ui/navigation/FloatingNavigationBar.kt")
+          s = n.read_text()
+          def potong(awal, akhir, baru):
+              global s
+              assert s.count(awal) == 1, awal
+              i = s.index(awal)
+              j = s.index(akhir, i)
+              s = s[:i] + baru + s[j:]
+          def ubah(lama, baru):
+              global s
+              assert s.count(lama) == 1, lama
+              s = s.replace(lama, baru)
+
+          # Menyusut tanpa pantulan
+          ubah('spring(dampingRatio = 0.8f, stiffness = 380f), label = "geser"', 'tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "geser"')
+          potong("    val posisi by animateFloatAsState(pilih", "    Box(\n        modifier\n", "")
+          potong("            val isi = rememberGraphicsLayer()\n", "                Box(Modifier.width(lerp(penuh, 64.dp, g))", OVAL)
+
+          # Ikon tidak lagi jatuh atau kempis
+          potong("    val jatuh = remember { Animatable(0f) }\n", "    Column(\n        modifier\n", "")
+          ubah("        modifier\n            .air()\n            .clip(CircleShape)", "        modifier\n            .clip(CircleShape)")
+          potong("\n            .graphicsLayer {\n                translationY = -7.dp.toPx() * jatuh.value", ",\n        horizontalAlignment", "")
+
+          # Tombol cari memakai efek cembung yang sama
+          ubah("                        .air()\n                        .kaca(sumber)\n                        .clickable { onSelect(cari.key) },",
+               "                        .kaca(sumber)\n                        .cembung(sentuhCari)\n                        .clickable(sentuhCari, null) { onSelect(cari.key) },")
+          ubah("            if (cari != null && g < 0.9f) {\n", "            val sentuhCari = remember { MutableInteractionSource() }\n            if (cari != null && g < 0.9f) {\n")
+          s += KACA
+          n.write_text(s)
+          imp = ["androidx.compose.foundation.interaction.collectIsPressedAsState", "androidx.compose.ui.graphics.drawscope.DrawScope",
+                 "androidx.compose.ui.graphics.Brush", "androidx.compose.ui.draw.drawWithContent"]
+          i = s.index("\nimport ") + 1
+          s = s[:i] + "".join(f"import {x}\n" for x in imp if f"import {x}\n" not in s) + s[i:]
+          n.write_text(s)
+          PY
+
+      - name: Lirik mengisi mengikuti lagu
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          LIRIK = r'''// Posisi dihaluskan per frame supaya isian huruf mengikuti lagu.
+                                          var halus by remember { mutableLongStateOf(posisi) }
+                                          LaunchedEffect(posisi, main) {
+                                              halus = posisi
+                                              if (main) {
+                                                  val mulai = withFrameMillis { it }
+                                                  while (true) withFrameMillis { halus = posisi + ((it - mulai) * laju).toLong() }
+                                              }
+                                          }
+                                          LazyColumn(Modifier.fillMaxSize(), state = daftar, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 24.dp)) {
+                                              itemsIndexed(baris) { i, b ->
+                                                  val habis = b.endTime ?: baris.getOrNull(i + 1)?.time ?: (b.time + 4000L)
+                                                  BarisKaraoke(
+                                                      b.text,
+                                                      penuh = !sinkron,
+                                                      maju = if (sinkron && i == aktif) {
+                                                          {
+                                                              val kata = b.words
+                                                              if (kata.isNullOrEmpty()) {
+                                                                  (halus - b.time).toFloat() / (habis - b.time).coerceIn(1L, 8000L)
+                                                              } else {
+                                                                  val detik = halus / 1000.0
+                                                                  val huruf = kata.sumOf { it.text.length + 1 }.coerceAtLeast(1)
+                                                                  var terisi = 0.0
+                                                                  for (k in kata) {
+                                                                      val bagian = ((detik - k.startTime) / (k.endTime - k.startTime).coerceAtLeast(0.05)).coerceIn(0.0, 1.0)
+                                                                      terisi += (k.text.length + 1) * bagian
+                                                                  }
+                                                                  (terisi / huruf).toFloat()
+                                                              }
+                                                          }
+                                                      } else {
+                                                          null
+                                                      },
+                                                      klik = { if (sinkron) player.seekTo(b.time) },
+                                                  )
+                                              }
+                                          }'''
+          KARAOKE = r'''
+          // Baris abu-abu, lalu terisi hitam dari kiri ke kanan mengikuti lagu.
+          @Composable
+          private fun BarisKaraoke(teks: String, penuh: Boolean, maju: (() -> Float)?, klik: () -> Unit) {
+              val gaya = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
+              var tata by remember(teks) { mutableStateOf<TextLayoutResult?>(null) }
+              Box(Modifier.fillMaxWidth().clickable(onClick = klik).padding(vertical = 12.dp)) {
+                  Text(teks, style = gaya, color = if (penuh) tinta else tinta.copy(alpha = 0.45f), onTextLayout = { tata = it })
+                  if (maju != null) {
+                      Text(
+                          teks, style = gaya, color = tinta,
+                          modifier = Modifier.drawWithContent {
+                              val t = tata ?: return@drawWithContent
+                              val posisiHuruf = maju().coerceIn(0f, 1f) * teks.length
+                              if (posisiHuruf <= 0f) return@drawWithContent
+                              val n = posisiHuruf.toInt().coerceIn(0, (teks.length - 1).coerceAtLeast(0))
+                              val barisKe = t.getLineForOffset(n)
+                              val kiri = t.getHorizontalPosition(n, true)
+                              val kanan = t.getHorizontalPosition((n + 1).coerceAtMost(t.getLineEnd(barisKe, true)), true)
+                              val x = if (posisiHuruf >= teks.length) t.getLineRight(barisKe) else kiri + (kanan - kiri).coerceAtLeast(0f) * (posisiHuruf - n)
+                              val area = Path()
+                              if (barisKe > 0) area.addRect(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, t.getLineTop(barisKe)))
+                              area.addRect(androidx.compose.ui.geometry.Rect(0f, t.getLineTop(barisKe), x, t.getLineBottom(barisKe)))
+                              clipPath(area) { this@drawWithContent.drawContent() }
+                          },
+                      )
+                  }
+              }
+          }
+          '''
+          from pathlib import Path
+          r = Path("androidApp/src/main/kotlin/com/metrolist/android/ui/screens/RyvonPlayer.kt")
+          s = r.read_text()
+          def ubah(lama, baru):
+              global s
+              assert s.count(lama) == 1, (lama, s.count(lama))
+              s = s.replace(lama, baru)
+          awal = "LazyColumn(Modifier.fillMaxSize().kacaTebal(latar, 28.dp, 0.55f), state = daftar"
+          assert s.count(awal) == 1
+          i = s.index(awal)
+          j = s.index("\n                            }\n                        } else {", i)
+          s = s[:i] + LIRIK + s[j:]
+          # Lirik tampil bersih di latar terang, tanpa header
+          ubah("                Box(Modifier.fillMaxSize().background(kuas))\n                PosterRyvon(s.thumbnail, video, platform)\n",
+               "                Box(Modifier.fillMaxSize().background(kuas))\n                PosterRyvon(s.thumbnail, video, platform)\n                if (panel == Panel.LIRIK) Box(Modifier.fillMaxSize().background(Color(0xFFEDEFF1).copy(alpha = 0.93f)))\n")
+          ubah("CompositionLocalProvider(LocalContentColor provides Color.White) {\n                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)",
+               "if (panel != Panel.LIRIK) CompositionLocalProvider(LocalContentColor provides Color.White) {\n                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)")
+          s = s.rstrip() + "\n" + KARAOKE
+          imp = ["androidx.compose.ui.graphics.drawscope.clipPath", "androidx.compose.ui.text.TextLayoutResult", "androidx.compose.ui.unit.sp"]
+          k = s.index("\nimport ") + 1
+          s = s[:k] + "".join(f"import {x}\n" for x in imp if f"import {x}\n" not in s) + s[k:]
+          r.write_text(s)
           PY
 
       - name: Setup Java 25
